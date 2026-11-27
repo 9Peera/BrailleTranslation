@@ -1,0 +1,75 @@
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+namespace ThaiBraille.WordAddin
+{
+    /// <summary>
+    /// Entry point Word loads (ProgID ThaiBrailleStudio.WordAddin, registered per user by install-word-addin.ps1).
+    /// Ribbon callbacks are found by name through IDispatch, so they must stay public with these signatures.
+    /// </summary>
+    [ComVisible(true), Guid(ClassId), ProgId(ProgIdName), ClassInterface(ClassInterfaceType.AutoDispatch)]
+    public class Connect : IDTExtensibility2, IRibbonExtensibility
+    {
+        public const string ClassId = "6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41";
+        public const string ProgIdName = "ThaiBrailleStudio.WordAddin";
+
+        private AddinController _ctl;
+
+        public void OnConnection(object Application, ext_ConnectMode ConnectMode, object AddInInst, ref Array custom)
+        {
+            _ctl = new AddinController(Application);
+        }
+
+        public void OnDisconnection(ext_DisconnectMode RemoveMode, ref Array custom)
+        {
+            if (_ctl != null) { _ctl.Dispose(); _ctl = null; }
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        public void OnAddInsUpdate(ref Array custom) { }
+        public void OnStartupComplete(ref Array custom) { }
+        public void OnBeginShutdown(ref Array custom) { }
+
+        public string GetCustomUI(string RibbonID)
+        {
+            return RibbonXml();
+        }
+
+        public static string RibbonXml()
+        {
+            using (var s = typeof(Connect).Assembly.GetManifestResourceStream("ThaiBraille.WordAddin.Ribbon.xml"))
+            using (var r = new StreamReader(s))
+                return r.ReadToEnd();
+        }
+
+        // ---- ribbon callbacks ----
+        public void OnRibbonLoad(object ribbon) { }
+        public void OnTranslate(object control) { Run(c => c.TranslateAndPreview()); }
+        public void OnCorrectWord(object control) { Run(c => c.CorrectSelectedWord()); }
+        public void OnEmboss(object control) { Run(c => c.EmbossDirect()); }
+        public void OnInkPrint(object control) { Run(c => c.InkPrintDirect()); }
+        public void OnSaveBrf(object control) { Run(c => c.SaveDirect("brf")); }
+        public void OnSavePef(object control) { Run(c => c.SaveDirect("pef")); }
+        public void OnSettings(object control) { Run(c => c.ShowSettings()); }
+        public void OnAbout(object control) { Run(c => c.ShowAbout()); }
+
+        private void Run(Action<AddinController> action)
+        {
+            if (_ctl == null) return;
+            try { action(_ctl); }
+            catch (Exception ex) { _ctl.ShowError(ex); }
+        }
+
+        /// <summary>
+        /// Used by CI and by "install-word-addin.ps1 -Test": exercises the add-in without Word
+        /// (ribbon XML, settings, text mapping, ink RTF and a real translation through tbs serve).
+        /// </summary>
+        public string SelfTest()
+        {
+            return AddinController.SelfTest();
+        }
+    }
+}

@@ -299,6 +299,55 @@ t.Test("Thai corpus: no failures (known issues allowed, unverified golden must n
     T.Eq(0, res.UnverifiedChanged, res.Report);
 });
 
+// ---------- Word add-in logic (pure, no Office) ----------
+t.Test("Word add-in: Range.Text maps 1:1 to translator text", () =>
+{
+    var raw = "หัวเรื่อง\rย่อหน้า\vบรรทัด\tแท็บ\a\u0013field\u0015\u001F";
+    var n = ThaiBraille.WordAddin.Logic.WordText.Normalize(raw);
+    T.Eq(raw.Length, n.Length);
+    T.Eq("หัวเรื่อง\nย่อหน้า\nบรรทัด แท็บ\n field \u200B", n);
+});
+t.Test("Word add-in: dots entry, chords and validation", () =>
+{
+    T.Eq("1245-136-0", ThaiBraille.WordAddin.Logic.WordText.NormalizeDots(" 1245 136,0 "));
+    T.Eq(BrailleCells.FromDots("1245-136-0"), ThaiBraille.WordAddin.Logic.WordText.DotsToCells("1245 136 0"));
+    T.Eq("1 2 4 5", ThaiBraille.WordAddin.Logic.WordText.CellDots('⠛'));
+    T.Throws(() => ThaiBraille.WordAddin.Logic.WordText.NormalizeDots("19"));
+    T.Throws(() => ThaiBraille.WordAddin.Logic.WordText.NormalizeDots("11"));
+    T.Throws(() => ThaiBraille.WordAddin.Logic.WordText.ValidateWord("สอง คำ"));
+    var keys = "FDSJKLA";
+    var dots = string.Concat(keys.Select(k => ThaiBraille.WordAddin.Logic.WordText.ChordDot(k)));
+    T.Eq("1234567", dots);
+    T.Eq(8, ThaiBraille.WordAddin.Logic.WordText.ChordDot(0xBA));
+});
+t.Test("Word add-in: settings default to grade 1 and survive a round trip", () =>
+{
+    var d = new ThaiBraille.WordAddin.Logic.AddinSettings();
+    T.Eq("th-g1.utb", d.Table);
+    var s = ThaiBraille.WordAddin.Logic.AddinSettings.FromDictionary(new ThaiBraille.WordAddin.Logic.AddinSettings
+        { Table = "th-g2.ctb", Paper = "braille-11x11.5", Width = 34, Embosser = "Index Everest-D V5", Copies = 2, Interline = false }.ToDictionary());
+    T.Eq("th-g2.ctb", s.Table); T.Eq(34, s.Width); T.Eq("Index Everest-D V5", s.Embosser); T.Eq(2, s.Copies); T.True(!s.Interline, "interline");
+    var bad = ThaiBraille.WordAddin.Logic.AddinSettings.FromDictionary(new Dictionary<string, string> { ["Table"] = "../evil.ctb", ["Width"] = "999", ["Copies"] = "0" });
+    T.Eq("th-g1.utb", bad.Table); T.Eq(0, bad.Width); T.Eq(1, bad.Copies);
+    T.Eq(34, s.ToProfile().Width); T.True(d.ToProfile().Width == null, "auto width");
+});
+t.Test("Word add-in: ink print RTF with interline text, one page per braille page", () =>
+{
+    var pages = new List<IList<ThaiBraille.WordAddin.Logic.InkLine>>
+    {
+        new List<ThaiBraille.WordAddin.Logic.InkLine> { new() { Cells = "⠛⠥", Text = "ภาษา {ไทย}" } },
+        new List<ThaiBraille.WordAddin.Logic.InkLine> { new() { Cells = "⠁", Text = "x", IsPageNumber = true } },
+    };
+    var rtf = ThaiBraille.WordAddin.Logic.InkRtf.Build(pages, 210, 297, interline: true);
+    T.True(rtf.StartsWith("{\\rtf1") && rtf.EndsWith("}"), "rtf envelope");
+    T.True(rtf.Contains("\\u10267?\\u10277?"), "braille as \\u escapes");
+    T.True(rtf.Contains("\\{"), "braces escaped");
+    T.Eq(1, System.Text.RegularExpressions.Regex.Matches(rtf, @"\\page").Count);
+    T.True(!rtf.Contains("\\cf1\\fs20 x"), "no interline under page numbers");
+    T.True(rtf.All(c => c < 128), "ASCII only");
+    T.Eq("ภาษา ไทย", ThaiBraille.WordAddin.Logic.WordText.LineSource("ภาษา\nไทย ครับ", new[] { (0, 4), (5, 3) }));
+});
+
 return t.Summary();
 
 static class BrailleTranslatorProbe

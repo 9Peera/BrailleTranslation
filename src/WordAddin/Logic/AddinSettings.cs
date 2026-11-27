@@ -1,0 +1,100 @@
+#nullable disable
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace ThaiBraille.WordAddin.Logic
+{
+    /// <summary>Word add-in settings. Stored as strings (HKCU\Software\ThaiBrailleStudio\Word) by SettingsStore.</summary>
+    public sealed class AddinSettings
+    {
+        public string Table = "th-g1.utb";          // grade 1 is the default
+        public string Paper = "a4";
+        public int Width;                            // 0 = from paper
+        public int Lines;                            // 0 = from paper
+        public int Indent = 2;
+        public string PageNumbers = "BottomRight";
+        public bool SpaceWords;
+        public bool ReviewMarks;
+        public string Embosser = "";                 // Windows printer name (Index driver or Generic / Text Only)
+        public int Copies = 1;
+        public bool Interline = true;                // ink print: text under each braille line
+        public string ServerPath = "";
+
+        public static readonly string[] Tables = { "th-g1.utb", "th-g2.ctb", "th-g0.utb" };
+        public static readonly string[] TableNames = { "ไทยเกรด 1 (ค่าเริ่มต้น)", "ไทยเกรด 2 (อักษรย่อ)", "ไทยเกรด 0 (ทีละตัวอักษร)" };
+        public static readonly string[] Papers = { "a4", "braille-11x11.5", "letter", "a4-landscape", "tractor-11x8.5" };
+        public static readonly string[] PaperNames = { "A4 (210 × 297 มม.)", "กระดาษเบรลล์ 11 × 11.5 นิ้ว", "Letter (8.5 × 11 นิ้ว)", "A4 แนวนอน", "กระดาษต่อเนื่อง 11 × 8.5 นิ้ว" };
+        public static readonly string[] PageNumberModes = { "None", "BottomRight", "TopRight" };
+        public static readonly string[] PageNumberNames = { "ไม่ใส่เลขหน้า", "มุมขวาล่าง", "มุมขวาบน" };
+
+        /// <summary>Paper size in millimetres (for ink print page setup).</summary>
+        public static (double W, double H) PaperSize(string paper)
+        {
+            switch (paper)
+            {
+                case "braille-11x11.5": return (279.4, 292.1);
+                case "letter": return (215.9, 279.4);
+                case "a4-landscape": return (297, 210);
+                case "tractor-11x8.5": return (279.4, 215.9);
+                default: return (210, 297);
+            }
+        }
+
+        public Dictionary<string, string> ToDictionary()
+        {
+            var ci = CultureInfo.InvariantCulture;
+            return new Dictionary<string, string>
+            {
+                ["Table"] = Table, ["Paper"] = Paper, ["Width"] = Width.ToString(ci), ["Lines"] = Lines.ToString(ci),
+                ["Indent"] = Indent.ToString(ci), ["PageNumbers"] = PageNumbers, ["SpaceWords"] = SpaceWords ? "1" : "0",
+                ["ReviewMarks"] = ReviewMarks ? "1" : "0", ["Embosser"] = Embosser ?? "", ["Copies"] = Copies.ToString(ci),
+                ["Interline"] = Interline ? "1" : "0", ["ServerPath"] = ServerPath ?? "",
+            };
+        }
+
+        public static AddinSettings FromDictionary(IDictionary<string, string> d)
+        {
+            var s = new AddinSettings();
+            if (d == null) return s;
+            string v;
+            if (d.TryGetValue("Table", out v) && Array.IndexOf(Tables, v) >= 0) s.Table = v;
+            if (d.TryGetValue("Paper", out v) && Array.IndexOf(Papers, v) >= 0) s.Paper = v;
+            s.Width = Int(d, "Width", 0, 0, 200);
+            s.Lines = Int(d, "Lines", 0, 0, 200);
+            s.Indent = Int(d, "Indent", 2, 0, 10);
+            if (d.TryGetValue("PageNumbers", out v) && Array.IndexOf(PageNumberModes, v) >= 0) s.PageNumbers = v;
+            s.SpaceWords = Bool(d, "SpaceWords", false);
+            s.ReviewMarks = Bool(d, "ReviewMarks", false);
+            if (d.TryGetValue("Embosser", out v)) s.Embosser = v ?? "";
+            s.Copies = Int(d, "Copies", 1, 1, 99);
+            s.Interline = Bool(d, "Interline", true);
+            if (d.TryGetValue("ServerPath", out v)) s.ServerPath = v ?? "";
+            return s;
+        }
+
+        private static int Int(IDictionary<string, string> d, string k, int def, int min, int max)
+        {
+            string v; int n;
+            if (!d.TryGetValue(k, out v) || !int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) return def;
+            if (n == 0 && min == 0) return 0;
+            return n < min || n > max ? def : n;
+        }
+
+        private static bool Bool(IDictionary<string, string> d, string k, bool def)
+        {
+            string v;
+            return d.TryGetValue(k, out v) ? v == "1" || string.Equals(v, "true", StringComparison.OrdinalIgnoreCase) : def;
+        }
+
+        /// <summary>The profile sent to the BrailleCore service.</summary>
+        public ThaiBraille.Client.BrailleProfileOptions ToProfile()
+        {
+            return new ThaiBraille.Client.BrailleProfileOptions
+            {
+                Table = Table, Paper = Paper, Indent = Indent, PageNumbers = PageNumbers, SpaceWords = SpaceWords,
+                ReviewMarks = ReviewMarks, Width = Width > 0 ? Width : (int?)null, Lines = Lines > 0 ? Lines : (int?)null,
+            };
+        }
+    }
+}

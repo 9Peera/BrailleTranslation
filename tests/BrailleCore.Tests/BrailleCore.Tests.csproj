@@ -11,6 +11,10 @@
     <ProjectReference Include="..\..\src\BrailleCore.Client\BrailleCore.Client.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Word add-in logic has no Office/WinForms types, so it is tested here on every OS. -->
+    <Compile Include="..\..\src\WordAddin\Logic\*.cs" Link="WordAddinLogic\%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <None Include="..\..\native\win-x64\*.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\native\win-x64')" />
   </ItemGroup>
 </Project>

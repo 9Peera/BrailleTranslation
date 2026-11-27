@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="OnRibbonLoad">
+  <ribbon>
+    <tabs>
+      <tab id="tbsTab" label="อักษรเบรลล์" keytip="BL">
+        <group id="tbsGroupTranslate" label="แปลอักษรเบรลล์">
+          <button id="tbsTranslate" label="แปลและแสดงตัวอย่าง" size="large" imageMso="FilePrintPreview" keytip="T"
+                  onAction="OnTranslate" screentip="แปลเป็นอักษรเบรลล์"
+                  supertip="แปลข้อความที่เลือกไว้ หรือทั้งเอกสารถ้าไม่ได้เลือก แล้วเปิดหน้าต่างตัวอย่างเพื่อตรวจ แก้คำ บันทึก หรือสั่งพิมพ์" />
+          <button id="tbsCorrect" label="แก้คำแปล..." imageMso="ReviewNewComment" keytip="C" onAction="OnCorrectWord"
+                  screentip="แก้คำที่แปลผิด" supertip="เลือกคำในเอกสาร แล้วพิมพ์อักษรเบรลล์ที่ถูกต้อง (จุด หรือหกปุ่ม F D S J K L) หรือพิมพ์คำที่ถูกต้อง ระบบจะจำไว้ใช้ในการแปลครั้งต่อไป" />
+        </group>
+        <group id="tbsGroupOutput" label="บันทึกและพิมพ์">
+          <button id="tbsEmboss" label="พิมพ์อักษรเบรลล์" size="large" imageMso="FilePrint" keytip="E" onAction="OnEmboss"
+                  screentip="ส่งไปเครื่องพิมพ์อักษรเบรลล์" supertip="ส่งข้อมูล BRF ไปยังเครื่องพิมพ์อักษรเบรลล์ที่เลือกในการตั้งค่า (เช่น Index Everest, Basic-D, 4X4 PRO, FanFold-D)" />
+          <button id="tbsInk" label="พิมพ์เครื่องพิมพ์ปกติ" imageMso="FilePrintQuick" keytip="P" onAction="OnInkPrint"
+                  screentip="ตัวอย่างอักษรเบรลล์สำหรับเครื่องพิมพ์ปกติ" supertip="เปิดเอกสารใหม่ที่แสดงจุดอักษรเบรลล์ (และข้อความใต้บรรทัดถ้าเปิดไว้) สำหรับครูหรือผู้ตรวจ แล้วสั่งพิมพ์ด้วย Ctrl+P" />
+          <button id="tbsSaveBrf" label="บันทึก BRF..." imageMso="FileSaveAs" keytip="S" onAction="OnSaveBrf" />
+          <button id="tbsSavePef" label="บันทึก PEF..." keytip="F" onAction="OnSavePef" />
+        </group>
+        <group id="tbsGroupSettings" label="ตั้งค่า">
+          <button id="tbsSettings" label="ตั้งค่า..." size="large" imageMso="PropertySheet" keytip="O" onAction="OnSettings"
+                  screentip="ตั้งค่าการแปล กระดาษ และเครื่องพิมพ์" />
+          <button id="tbsAbout" label="เกี่ยวกับ" keytip="A" onAction="OnAbout" />
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+  <contextMenus>
+    <contextMenu idMso="ContextMenuText">
+      <button id="tbsCtxCorrect" label="แก้คำแปลอักษรเบรลล์..." onAction="OnCorrectWord" insertAfterMso="Copy" />
+    </contextMenu>
+  </contextMenus>
+</customUI>

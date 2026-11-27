@@ -46,6 +46,28 @@ jobs:
         run: |
           python nvda-addon/tests/test_logic.py
           python nvda-addon/build_addon.py --out dist --core dist/tbs
+      - name: Build Word add-in (.NET Framework 4.8 COM add-in, Word 2016 - Microsoft 365)
+        run: dotnet build src/WordAddin/ThaiBraille.WordAddin.csproj -c Release -o dist/word-build
+      - name: Package Word add-in
+        shell: pwsh
+        run: |
+          $pkg = "dist/ThaiBrailleStudio-Word"
+          New-Item -ItemType Directory -Force "$pkg/word", "$pkg/core" | Out-Null
+          Copy-Item dist/word-build/ThaiBraille.WordAddin.dll "$pkg/word/"
+          Copy-Item dist/tbs/* "$pkg/core" -Recurse
+          Copy-Item scripts/install-word-addin.ps1, scripts/install-word-addin.cmd "$pkg/"
+      - name: Word add-in COM self test (per-user install, 64-bit and 32-bit activation, uninstall)
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File dist/ThaiBrailleStudio-Word/install-word-addin.ps1 -Test
+          if ($LASTEXITCODE) { exit 1 }
+          & "$env:WINDIR\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "`$ErrorActionPreference='Stop'; try { (New-Object -ComObject ThaiBrailleStudio.WordAddin).SelfTest() } catch { Write-Error `$_; exit 1 }"
+          if ($LASTEXITCODE) { exit 1 }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File dist/ThaiBrailleStudio-Word/install-word-addin.ps1 -Uninstall
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($k in "HKCU:\Software\Classes\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}", "HKCU:\Software\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin") {
+            if (Test-Path $k) { throw "still registered: $k" }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: thaibraille-studio-win-x64
@@ -53,6 +75,10 @@ jobs:
             dist/tbs
             dist/*.nvda-addon
             dist/*.brf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thaibraille-studio-word
+          path: dist/ThaiBrailleStudio-Word
 
   linux:
     name: Linux (liblouis 3.39.0 built from source, UCS-4 like Windows)

@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Office COM add-in for Word 2016 – Microsoft 365 (32/64-bit). No VSTO runtime and no PIAs:
+       IDTExtensibility2/IRibbonExtensibility are declared in ComInterfaces.cs and Word is used late-bound.
+       Windows only; not part of ThaiBrailleStudio.sln so Linux builds are unaffected. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>Library</OutputType>
+    <AssemblyName>ThaiBraille.WordAddin</AssemblyName>
+    <RootNamespace>ThaiBraille.WordAddin</RootNamespace>
+    <LangVersion>10</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Version>0.1.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>0.1.0.0</FileVersion>
+    <Product>Thai Braille Studio for Word</Product>
+    <Authors>Peera Pilarit</Authors>
+    <Copyright>GPL-2.0</Copyright>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Compiled in (not referenced) so Word's AppBase does not need to find a second assembly. -->
+    <Compile Include="..\BrailleCore.Client\BrailleCoreClient.cs" Link="Client\BrailleCoreClient.cs" />
+    <EmbeddedResource Include="Ribbon.xml" LogicalName="ThaiBraille.WordAddin.Ribbon.xml" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.Xml.Linq" />
+  </ItemGroup>
+</Project>
