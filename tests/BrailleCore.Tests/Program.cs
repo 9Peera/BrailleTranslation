@@ -1,0 +1,250 @@
+﻿using System.Text;
+using System.Xml.Linq;
+using ThaiBraille.Core;
+using ThaiBraille.Core.Corrections;
+using ThaiBraille.Core.Formatting;
+using ThaiBraille.Core.Native;
+using ThaiBraille.Core.Output;
+using ThaiBraille.Core.Segmentation;
+using ThaiBraille.Core.Text;
+using ThaiBraille.Core.Translation;
+
+// Dependency-free test runner (NuGet/xUnit not required). Exit code = number of failed tests.
+Console.OutputEncoding = Encoding.UTF8;
+var t = new T();
+var seg = ThaiSegmenter.LoadDefault();
+BrailleEngine Eng(string table = "th-g1.utb", int width = 10_000, int indent = 0, bool space = false) =>
+    new(new BrailleProfile { Table = table, CellsPerLine = width, ParagraphIndent = indent, SpaceBetweenThaiWords = space }, seg);
+string Cells(TranslationResult r) => string.Concat(r.Tokens.Select(k => k.Cells));
+string Raw(string table, string text) => Louis.Translate(BrailleEngine.ResolveTable(table), text).Cells;
+var tables = new[] { "th-g0.utb", "th-g1.utb", "th-g2.ctb" };
+
+// ---------- cells & helpers ----------
+t.Test("dots ↔ Unicode braille round trip", () =>
+{
+    T.Eq("⠛⠥⠀", BrailleCells.FromDots("1245-136-0"));
+    T.Eq("1245-136-0", BrailleCells.ToDots("⠛⠥⠀"));
+    for (int i = 0; i < 256; i++) { var c = ((char)(0x2800 + i)).ToString(); T.Eq(c, BrailleCells.FromDots(BrailleCells.ToDots(c))); }
+});
+t.Test("six-key chords F D S J K L", () =>
+{
+    T.Eq('⠛', BrailleCells.FromChord("FDJK"));
+    T.Eq('⠤', BrailleCells.FromChord("sl"));
+    T.Eq("จุด 1 2 4 5", BrailleCells.Speak('⠛'));
+    T.Throws(() => BrailleCells.FromChord("X"));
+});
+t.Test("BRF table matches liblouis en-us-brf.dis for all 64 cells", () =>
+{
+    var map = new Dictionary<int, HashSet<char>>();
+    foreach (var line in File.ReadLines(DataPaths.Table("en-us-brf.dis")))
+    {
+        var p = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (p.Length < 3 || p[0] != "display") continue;
+        string ch = p[1] switch { "\\s" => " ", "\\\\" => "\\", _ => p[1] };
+        if (ch.StartsWith("\\x")) ch = ((char)Convert.ToInt32(ch[2..], 16)).ToString();
+        if (ch.Length != 1) continue;
+        int bits = p[2] == "0" ? 0 : p[2].Sum(d => 1 << (d - '1'));
+        if (bits < 64) (map.TryGetValue(bits, out var s) ? s : map[bits] = new()).Add(char.ToUpperInvariant(ch[0]));
+    }
+    for (int b = 0; b < 64; b++) T.True(map[b].Contains(BrailleAscii.Table[b]), $"pattern {b}");
+});
+
+// ---------- normalization ----------
+t.Test("normalizer repairs Thai typing/PDF problems and keeps a source map", () =>
+{
+    var n = ThaiNormalizer.Normalize("นํ้ากา​ก");
+    T.Eq("น้ำก่าก", n.Text);          // นํ้า → น้ำ, PUA tone → ่
+    T.Eq(n.Text.Length, n.SourceIndex.Length);
+    T.True(n.HintBreaks.Contains(6), "ZWSP kept as break hint");
+    T.Eq(6, n.SourceIndex[5]);                       // า after the PUA tone maps back to input index 6
+    T.Eq("แม", ThaiNormalizer.Normalize("เเม").Text);
+    T.Eq("a\nb", ThaiNormalizer.Normalize("a\r\nb").Text);
+});
+
+// ---------- segmentation ----------
+t.Test("disputed segmentation flags both words (ถูก|วาง vs ถู|กวาง)", () =>
+{
+    var s = Eng().Translate("ถูกวาง").Segments;
+    T.Eq("ถูก|วาง", CorpusRunner.Joined(s));
+    T.True(s.All(x => x.Flags.HasFlag(ReviewFlag.SegmentationDisputed)), "both flagged");
+});
+t.Test("granularity difference is not a dispute (คน|ขับ|รถ vs คนขับรถ)", () =>
+{
+    var s = Eng().Translate("คนขับรถ").Segments;
+    T.True(s.All(x => x.Flags == ReviewFlag.None), CorpusRunner.Joined(s));
+});
+t.Test("domain dictionary word is kept whole", () =>
+    T.Eq("ผู้พิการทางการเห็น", CorpusRunner.Joined(Eng().Translate("ผู้พิการทางการเห็น").Segments)));
+t.Test("syllable break points exist for long words", () =>
+{
+    var w = Eng().Translate("พระราชดำเนิน").Segments.Single(x => x.IsThaiWord);
+    T.True(w.InnerBreaks.Length >= 2, string.Join(",", w.InnerBreaks));
+    foreach (var b in w.InnerBreaks) T.True(ThaiChars.IsClusterBoundary(w.Text, b), $"cluster boundary {b}");
+});
+
+// ---------- translation ----------
+var sentences = new[]
+{
+    "คนขับรถกำลังวางแผนเดินทางไปกรุงเทพมหานคร, นักเรียนตาบอดอ่านหนังสือเบรลล์ที่ศูนย์การศึกษาพิเศษ",
+    "หนังสือ, ปากกา; และสมุด", "ปี ๒๕๖๙ มีนักเรียน 120 คน", "Thai braille ภาษาไทย", "น้ำท่วมถนนหลายสาย",
+    "เด็กๆ เล่นฟุตบอลกันที่สนาม", "สมเด็จพระเจ้าอยู่หัวเสด็จพระราชดำเนิน (ข่าว)",
+    "โดยเฉพาะอย่างยิ่งนักเรียนตาบอด", "ความสำคัญของการศึกษา กล่าวคือทุกคนเรียนได้",
+};
+t.Test("word boundaries do not change braille: output equals continuous liblouis (all tables)", () =>
+{
+    foreach (var tb in tables)
+        foreach (var s in sentences)
+            T.Eq(Raw(tb, s), Cells(Eng(tb).Translate(s)), $"[{tb}] {s}");
+});
+t.Test("phrase contractions spanning several words stay intact and unbreakable", () =>
+{
+    var r = Eng("th-g2.ctb", 6, 0).Translate("โดยเฉพาะอย่างยิ่ง");
+    T.Eq(Raw("th-g2.ctb", "โดยเฉพาะอย่างยิ่ง"), Cells(r));
+    T.True(r.Tokens.Skip(1).Where(k => k.Source.IsThaiWord).All(k => k.GlueToPrevious), "words inside the contraction are glued");
+});
+t.Test("space-between-words option inserts one blank cell per Thai word join", () =>
+{
+    var r = Eng(space: true).Translate("ไปกินข้าว");
+    T.Eq(Raw("th-g1.utb", "ไป กิน ข้าว"), Cells(r));
+});
+t.Test("clean cut handles reordered Thai vowels (เจ้า → จ, เ–า, ้)", () =>
+{
+    // cells: ⠹⠗⠁ (พระ: sources 0,1,2) then ⠚⠖⠲ with sources 4,3,5 (จ, เ, ้)
+    T.Eq(3, BrailleTranslatorProbe.Cut(new[] { 0, 1, 2, 4, 3, 5 }, 3));
+    T.Eq(-1, BrailleTranslatorProbe.Cut(new[] { 0, 3, 1, 4 }, 2)); // interleaved: no clean cut
+});
+
+// ---------- layout ----------
+t.Test("lines never exceed width and never split a word except at syllables", () =>
+{
+    var text = string.Join(" ", sentences);
+    foreach (var tb in tables)
+        foreach (var width in new[] { 8, 12, 20, 32, 40 })
+        {
+            var r = Eng(tb, width, 2).Translate(text);
+            foreach (var line in r.Document.AllLines) T.True(line.Length <= width, $"[{tb}/{width}] line {line.Length}");
+            // Words are cut only at syllable breaks (LongWordSplits), never blindly (HardSplits).
+            T.Eq(0, r.Document.HardSplits, $"[{tb}/{width}] hard splits");
+            // All braille is laid out exactly once: concatenated lines (minus indent/spaces) equal the tokens.
+            string Strip(string x) => x.Replace("\u2800", "");
+            T.Eq(Strip(string.Concat(r.Tokens.Select(k => k.Cells))), Strip(string.Concat(r.Document.AllLines.Select(l => l.ToString()))), $"[{tb}/{width}] content");
+        }
+});
+t.Test("pagination and review marks (dots 7–8 only on display, never in BRF)", () =>
+{
+    var e = new BrailleEngine(new BrailleProfile { CellsPerLine = 10, LinesPerPage = 3 }, seg);
+    var r = e.Translate(string.Join(" ", Enumerable.Repeat("ถูกวาง น้ำท่วม", 6)));
+    T.True(r.Document.Pages.Count >= 2, "pages");
+    T.True(r.Document.Pages.All(p => p.Lines.Count <= 3), "lines per page");
+    var marked = string.Concat(r.Document.Render(true));
+    T.True(marked.Any(c => (c & 0xC0) == 0xC0 && c >= 0x2800), "dots 7-8 present in preview");
+    var brf = BrailleWriters.ToBrf(r.Document);
+    T.True(brf.All(c => c is '\r' or '\n' or '\f' || (c >= ' ' && c < 0x7F)), "BRF is plain ASCII");
+    T.True(brf.Contains("\r\n") && brf.Contains('\f'), "CRLF + form feed");
+});
+t.Test("routing: every cell maps back to the original text", () =>
+{
+    var input = "ไปกินข้าว\r\nที่บ้าน";
+    var r = Eng(width: 40, indent: 0).Translate(input);
+    foreach (var line in r.Document.AllLines)
+        foreach (var span in line.Spans)
+        {
+            int orig = r.OriginalIndex(span.SourceStart);
+            T.True(orig >= 0 && orig < input.Length, "mapped");
+            T.Eq(r.Normalized.Text[span.SourceStart], input[orig]);
+        }
+});
+t.Test("PEF is well-formed with one row per line", () =>
+{
+    var r = Eng(width: 12).Translate("นักเรียนตาบอดอ่านหนังสือเบรลล์");
+    var x = XDocument.Parse(BrailleWriters.ToPef(r.Document, "test"));
+    XNamespace ns = "http://www.daisy.org/ns/2008/pef";
+    T.Eq(r.Document.AllLines.Count(), x.Descendants(ns + "row").Count());
+    T.Eq("12", x.Descendants(ns + "volume").Single().Attribute("cols")!.Value);
+});
+
+// ---------- corrections ----------
+string NewDb() => Path.Combine(Path.GetTempPath(), $"tbs-test-{Guid.NewGuid():N}.db");
+t.Test("braille correction applies to whole word only (ตาก ≠ ตากลม)", () =>
+{
+    using var st = new CorrectionStore(NewDb());
+    st.Add(new CorrectionRule { Kind = RuleKind.Braille, Source = "ตาก", Result = BrailleCells.FromDots("2345-16-1245"), Table = "th-g1.utb" });
+    var r = Eng().Translate("ตาก ตากลม", RuleSet.Build("th-g1.utb", st.All()));
+    T.Eq("⠞⠡⠛" + "⠀" + Raw("th-g1.utb", "ตากลม"), Cells(r));
+    T.Eq(1, r.AppliedRuleIds.Count);
+});
+t.Test("text correction fixes OCR word and segmentation rule splits words", () =>
+{
+    using var st = new CorrectionStore(NewDb());
+    st.Add(new CorrectionRule { Kind = RuleKind.Text, Source = "หนังสื", Result = "หนังสือ" });
+    st.Add(new CorrectionRule { Kind = RuleKind.Text, Source = "ทางการได้ยิน", Result = "ทาง|การ|ได้ยิน" });
+    var rules = RuleSet.Build("th-g1.utb", st.All());
+    T.Eq(Raw("th-g1.utb", "อ่านหนังสือ"), Cells(Eng().Translate("อ่านหนังสื", rules)));
+    var s = Eng().Translate("คนพิการทางการได้ยิน", rules).Segments;
+    T.Eq("คน|พิการ|ทาง|การ|ได้ยิน", CorpusRunner.Joined(s));
+});
+t.Test("rule precedence: once > document > user > organisation; pending/other-table ignored", () =>
+{
+    CorrectionRule R(RuleScope sc, string dots, RuleStatus st = RuleStatus.Active, string table = "th-g1.utb") =>
+        new() { Kind = RuleKind.Braille, Source = "คำ", Result = BrailleCells.FromDots(dots), Scope = sc, Status = st, Table = table };
+    var set = RuleSet.Build("th-g1.utb",
+        new[] { R(RuleScope.Organization, "1") }, new[] { R(RuleScope.User, "2") }, new[] { R(RuleScope.Document, "3") });
+    T.Eq("⠄", set.Rules.Single().Result);
+    set = RuleSet.Build("th-g1.utb", new[] { R(RuleScope.Organization, "1"), R(RuleScope.Once, "4", RuleStatus.PendingApproval), R(RuleScope.User, "5", table: "th-g2.ctb") });
+    T.Eq("⠁", set.Rules.Single().Result);
+});
+t.Test("store replaces old rule, keeps history, exports and imports", () =>
+{
+    var path = NewDb();
+    using var st = new CorrectionStore(path);
+    var a = st.Add(new CorrectionRule { Kind = RuleKind.Braille, Source = "ตาก", Result = "⠁", Table = "th-g1.utb", CreatedBy = "t" });
+    var b = st.Add(new CorrectionRule { Kind = RuleKind.Braille, Source = "ตาก", Result = "⠃", Table = "th-g1.utb", CreatedBy = "t" });
+    T.Eq(1, st.All().Count);
+    T.Eq(RuleStatus.Disabled, st.Get(a.Id)!.Status);
+    T.True(st.History(a.Id).Any(h => h.Action == "replaced"), "history");
+    st.RecordUses(new[] { b.Id, b.Id });
+    T.Eq(2L, st.Get(b.Id)!.Uses);
+    var json = Path.ChangeExtension(path, ".json");
+    st.ExportJson(json);
+    using var st2 = new CorrectionStore(NewDb());
+    T.Eq(1, st2.ImportJson(json));
+    T.Eq("⠃", st2.All().Single().Result);
+    T.Throws(() => st.Add(new CorrectionRule { Kind = RuleKind.Braille, Source = "สอง คำ", Result = "⠁" }));
+    T.Throws(() => st.Add(new CorrectionRule { Kind = RuleKind.Braille, Source = "คำ", Result = "abc" }));
+});
+
+// ---------- corpus ----------
+t.Test("Thai corpus: no failures (known issues allowed, unverified golden must not change)", () =>
+{
+    var res = CorpusRunner.Run(Path.Combine(DataPaths.Root, "corpus", "thai-core.json"));
+    T.Eq(0, res.Failures, res.Report);
+    T.Eq(0, res.UnverifiedChanged, res.Report);
+});
+
+return t.Summary();
+
+static class BrailleTranslatorProbe
+{
+    // CleanCut is internal; reach it through reflection to keep the public API small.
+    private static readonly System.Reflection.MethodInfo M = typeof(BrailleTranslator)
+        .GetMethod("CleanCut", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+    public static int Cut(int[] sources, int boundary) => (int)M.Invoke(null, new object[] { sources, boundary })!;
+}
+
+sealed class T
+{
+    private int _pass, _fail;
+    public void Test(string name, Action body)
+    {
+        try { body(); _pass++; Console.WriteLine($"  ✓ {name}"); }
+        catch (Exception ex) { _fail++; Console.WriteLine($"  ✗ {name}\n      {ex.GetBaseException().Message.Replace("\n", "\n      ")}"); }
+    }
+    public int Summary() { Console.WriteLine($"\n{_pass} passed, {_fail} failed"); return _fail; }
+    public static void Eq<TV>(TV expected, TV actual, string? msg = null)
+    {
+        if (!EqualityComparer<TV>.Default.Equals(expected, actual))
+            throw new Exception($"{msg}\n expected: {expected}\n   actual: {actual}");
+    }
+    public static void True(bool cond, string msg) { if (!cond) throw new Exception("expected true: " + msg); }
+    public static void Throws(Action a) { try { a(); } catch { return; } throw new Exception("expected an exception"); }
+}

@@ -1,0 +1,9 @@
+bin/
+obj/
+dist/
+native/win-x64/*.dll
+*.db
+*.db-wal
+*.db-shm
+.vs/
+*.user

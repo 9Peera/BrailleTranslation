@@ -1,0 +1,282 @@
+﻿using System.Text;
+using System.Text.Json;
+using ThaiBraille.Core;
+using ThaiBraille.Core.Corrections;
+using ThaiBraille.Core.Formatting;
+using ThaiBraille.Core.Native;
+using ThaiBraille.Core.Output;
+using ThaiBraille.Core.Segmentation;
+using ThaiBraille.Core.Translation;
+
+Console.OutputEncoding = Encoding.UTF8;
+Console.InputEncoding = Encoding.UTF8;
+
+try { return Cli.Run(args); }
+catch (Exception ex) when (ex is ArgumentException or FormatException or FileNotFoundException or DirectoryNotFoundException or DllNotFoundException or InvalidOperationException)
+{
+    Console.Error.WriteLine("ข้อผิดพลาด / error: " + ex.Message);
+    return 2;
+}
+
+static class Cli
+{
+    const string Help = """
+        tbs — ThaiBraille Studio BrailleCore CLI (ระยะ 1)
+
+          tbs info
+          tbs segment  (-t "ข้อความ" | -f file.txt) [--rules-db db] [--doc-rules rules.json]
+          tbs translate (-t "ข้อความ" | -f file.txt) [-o out.brf|.pef|.txt]
+                        [--table th-g0.utb|th-g1.utb|th-g2.ctb] [--width 40] [--lines 25] [--paper a4]
+                        [--space-words] [--indent 2] [--review-marks] [--rules-db db] [--doc-rules rules.json]
+          tbs rules add --word คำ (--dots 1245-136 | --cells ⠛⠥ | --text "ถูก|วาง")
+                        [--table th-g2.ctb|*] [--scope user|organization|document] [--note ...] [--db path]
+          tbs rules list|export <file>|import <file>|disable <id>|history <id>|check [--db path] [--table ...]
+          tbs dots 1245-136 | tbs dots ⠛⠥ | tbs chord FDJ
+          tbs corpus <corpus.json> [--table ...]     run a test corpus (segmentation + braille golden)
+
+        ค่าเริ่มต้น: ตาราง th-g1.utb, 40 ช่อง x 25 บรรทัด, เขียนคำไทยติดกันตามต้นฉบับ
+        ฐานข้อมูลคำแก้ของผู้ใช้: %AppData%/ThaiBrailleStudio/corrections.db
+        """;
+
+    public static int Run(string[] args)
+    {
+        if (args.Length == 0 || args[0] is "-h" or "--help" or "help") { Console.WriteLine(Help); return 0; }
+        var o = Opts.Parse(args.Skip(1).ToArray());
+        return args[0] switch
+        {
+            "info" => Info(),
+            "segment" => Segment(o),
+            "translate" => Translate(o),
+            "rules" => Rules(o),
+            "dots" => Dots(o),
+            "chord" => Chord(o),
+            "corpus" => Corpus(o),
+            "corpus-fill" => CorpusFill(o),
+            _ => throw new ArgumentException($"Unknown command '{args[0]}'. Run 'tbs help'."),
+        };
+    }
+
+    static int Info()
+    {
+        Console.WriteLine($"BrailleCore {typeof(BrailleEngine).Assembly.GetName().Version}");
+        Console.WriteLine($"liblouis   {Louis.Version} (widechar {Louis.WidecharSize} bytes)");
+        Console.WriteLine($"data       {DataPaths.Root}");
+        var seg = ThaiSegmenter.LoadDefault();
+        Console.WriteLine($"words      {seg.Words.Count:N0}");
+        Console.WriteLine($"ICU        {string.Join(" | ", Icu.WordSpans("ทดสอบตัดคำ").Select(s => "ทดสอบตัดคำ"[s.Start..s.End]))}");
+        return 0;
+    }
+
+    static string InputText(Opts o) =>
+        o.Get("-t") ?? (o.Get("-f") is string f ? File.ReadAllText(f) : throw new ArgumentException("Give -t \"text\" or -f file."));
+
+    static BrailleProfile Profile(Opts o)
+    {
+        var p = new BrailleProfile
+        {
+            Table = o.Get("--table") ?? "th-g1.utb",
+            CellsPerLine = o.Int("--width", 40),
+            LinesPerPage = o.Int("--lines", 25),
+            ParagraphIndent = o.Int("--indent", 2),
+            SpaceBetweenThaiWords = o.Has("--space-words"),
+            ReviewMarks = o.Has("--review-marks"),
+        };
+        if (o.Get("--paper") is string paper)
+        {
+            if (!BrailleProfile.Papers.TryGetValue(paper, out var size)) throw new ArgumentException($"Unknown paper '{paper}'. Use: {string.Join(", ", BrailleProfile.Papers.Keys)}");
+            var (c, l) = BrailleProfile.FitPaper(size.W, size.H);
+            p = p with { CellsPerLine = o.Has("--width") ? p.CellsPerLine : c, LinesPerPage = o.Has("--lines") ? p.LinesPerPage : l };
+        }
+        return p;
+    }
+
+    static RuleSet? LoadRules(Opts o, string table, out CorrectionStore? store)
+    {
+        store = null;
+        var levels = new List<IEnumerable<CorrectionRule>>();
+        var dbPath = o.Get("--rules-db") ?? (File.Exists(CorrectionStore.DefaultUserPath()) ? CorrectionStore.DefaultUserPath() : null);
+        if (dbPath is not null) { store = new CorrectionStore(dbPath); levels.Add(store.All()); }
+        if (o.Get("--doc-rules") is string doc)
+            levels.Add(RuleSet.LoadJson(doc).Select(r => r with { Scope = RuleScope.Document }));
+        return levels.Count == 0 ? null : RuleSet.Build(table, levels.ToArray());
+    }
+
+    static int Segment(Opts o)
+    {
+        var engine = BrailleEngine.CreateDefault(Profile(o));
+        var rules = LoadRules(o, engine.Profile.Table, out var store);
+        using var _ = store;
+        var r = engine.Translate(InputText(o), rules);
+        var sb = new StringBuilder();
+        for (int i = 0; i < r.Segments.Count; i++)
+        {
+            var s = r.Segments[i];
+            if (s.Kind == SegmentKind.Newline) { sb.Append('\n'); continue; }
+            if (i > 0 && s.IsThaiWord && r.Segments[i - 1].IsThaiWord) sb.Append('|');
+            sb.Append(s.Replacement ?? s.Text);
+            if (s.RuleId is not null) sb.Append("{แก้}");
+            if (s.Flags.HasFlag(ReviewFlag.SegmentationDisputed)) sb.Append("[?]");
+            if (s.Flags.HasFlag(ReviewFlag.UnknownWord)) sb.Append("[*]");
+        }
+        Console.WriteLine(sb.ToString());
+        Console.WriteLine($"-- คำ {r.Segments.Count(s => s.IsThaiWord)} | ต้องตรวจ {r.ReviewItems.Count()} ([?] ตัวตัดคำเห็นไม่ตรงกัน, [*] ไม่มีในพจนานุกรม) | แก้แล้ว {r.AppliedRuleIds.Count}");
+        if (r.Normalized.Changes.Count > 0) Console.WriteLine("-- normalize: " + string.Join(", ", r.Normalized.Changes));
+        return 0;
+    }
+
+    static int Translate(Opts o)
+    {
+        var engine = BrailleEngine.CreateDefault(Profile(o));
+        var rules = LoadRules(o, engine.Profile.Table, out var store);
+        var text = InputText(o);
+        var r = engine.Translate(text, rules);
+        store?.RecordUses(r.AppliedRuleIds.Where(id => id > 0));
+        store?.Dispose();
+        var outPath = o.Get("-o");
+        string ext = outPath is null ? ".txt" : Path.GetExtension(outPath).ToLowerInvariant();
+        string payload = ext switch
+        {
+            ".brf" => BrailleWriters.ToBrf(r.Document),
+            ".pef" => BrailleWriters.ToPef(r.Document, Path.GetFileNameWithoutExtension(outPath!)),
+            _ => BrailleWriters.ToUnicodeText(r.Document, engine.Profile.ReviewMarks),
+        };
+        if (outPath is null) Console.Write(payload);
+        else File.WriteAllText(outPath, payload, new UTF8Encoding(false));
+        var d = r.Document;
+        Console.Error.WriteLine($"-- {engine.Profile.Table}, {d.CellsPerLine}x{d.LinesPerPage}: {d.Pages.Count} หน้า, {d.AllLines.Count()} บรรทัด | ตัดคำยาวที่พยางค์ {d.LongWordSplits} | ตัดกลางคำ (ต้องตรวจ) {d.HardSplits} | ต้องตรวจ {r.ReviewItems.Count()} | ใช้คำแก้ {r.AppliedRuleIds.Count}" + (outPath is null ? "" : $" → {outPath}"));
+        return 0;
+    }
+
+    static int Rules(Opts o)
+    {
+        var sub = o.Positional.FirstOrDefault() ?? "list";
+        using var store = new CorrectionStore(o.Get("--db") ?? CorrectionStore.DefaultUserPath());
+        switch (sub)
+        {
+            case "add":
+            {
+                var word = o.Get("--word") ?? throw new ArgumentException("--word is required");
+                var table = o.Get("--table");
+                CorrectionRule rule;
+                if (o.Get("--text") is string txt)
+                    rule = new CorrectionRule { Kind = RuleKind.Text, Source = word, Result = txt, Table = table ?? "*" };
+                else
+                {
+                    var cells = o.Get("--cells") ?? (o.Get("--dots") is string d ? BrailleCells.FromDots(d) : throw new ArgumentException("Give --dots, --cells or --text"));
+                    rule = new CorrectionRule { Kind = RuleKind.Braille, Source = word, Result = BrailleCells.Parse(cells), Table = table ?? "th-g1.utb", TableVersion = Louis.Version };
+                }
+                var scope = Enum.Parse<RuleScope>(o.Get("--scope") ?? "user", true);
+                rule = rule with
+                {
+                    Scope = scope,
+                    Status = scope == RuleScope.Organization ? RuleStatus.PendingApproval : RuleStatus.Active,
+                    CreatedBy = Environment.UserName,
+                    Note = o.Get("--note"),
+                };
+                var added = store.Add(rule);
+                Console.WriteLine($"เพิ่มคำแก้ #{added.Id}: {Describe(added)}" + (added.Status == RuleStatus.PendingApproval ? " (รออนุมัติ)" : ""));
+                return 0;
+            }
+            case "list":
+                foreach (var r in store.All()) Console.WriteLine($"#{r.Id,-4} {Describe(r)}  [{r.Scope}, {r.Status}, ใช้ {r.Uses} ครั้ง]");
+                return 0;
+            case "export": store.ExportJson(o.Positional.ElementAtOrDefault(1) ?? throw new ArgumentException("file?")); Console.WriteLine("ส่งออกแล้ว"); return 0;
+            case "import": Console.WriteLine($"นำเข้า {store.ImportJson(o.Positional.ElementAtOrDefault(1) ?? throw new ArgumentException("file?"), by: Environment.UserName)} รายการ"); return 0;
+            case "disable": store.SetStatus(long.Parse(o.Positional[1]), RuleStatus.Disabled, Environment.UserName); Console.WriteLine("ปิดแล้ว"); return 0;
+            case "approve": store.SetStatus(long.Parse(o.Positional[1]), RuleStatus.Active, Environment.UserName, "approved"); Console.WriteLine("อนุมัติแล้ว"); return 0;
+            case "history":
+                foreach (var h in store.History(long.Parse(o.Positional[1]))) Console.WriteLine($"{h.At}  {h.Action}  {h.By}");
+                return 0;
+            case "check":
+            {
+                // Design doc 13: after a liblouis update, find braille rules the table now gets right by itself.
+                var table = o.Get("--table") ?? "th-g1.utb";
+                var engine = BrailleEngine.CreateDefault(new BrailleProfile { Table = table });
+                int redundant = 0;
+                foreach (var r in store.All().Where(r => r.Kind == RuleKind.Braille && r.AppliesTo(table)))
+                {
+                    var now = engine.TranslateWordRaw(r.Source);
+                    var state = now == r.Result ? "ซ้ำซ้อน: ตารางให้ผลเดียวกันแล้ว ลบได้" : $"ยังจำเป็น (ตาราง: {now})";
+                    if (now == r.Result) redundant++;
+                    Console.WriteLine($"#{r.Id} {r.Source} → {r.Result}  {state}");
+                }
+                Console.WriteLine($"-- ซ้ำซ้อน {redundant} รายการ");
+                return 0;
+            }
+            default: throw new ArgumentException($"Unknown rules command '{sub}'");
+        }
+    }
+
+    static string Describe(CorrectionRule r) => r.Kind == RuleKind.Braille
+        ? $"{r.Source} → {r.Result} (จุด {BrailleCells.ToDots(r.Result)}) [{r.Table}]"
+        : $"{r.Source} → \"{r.Result}\" [{r.Table}]";
+
+    static int Dots(Opts o)
+    {
+        var s = o.Positional.FirstOrDefault() ?? throw new ArgumentException("dots?");
+        if (s.All(BrailleCells.IsCell)) Console.WriteLine(BrailleCells.ToDots(s));
+        else Console.WriteLine(BrailleCells.FromDots(s));
+        return 0;
+    }
+
+    static int Chord(Opts o)
+    {
+        foreach (var chord in o.Positional)
+        {
+            var c = BrailleCells.FromChord(chord);
+            Console.WriteLine($"{chord} → {c}  {BrailleCells.Speak(c)}");
+        }
+        return 0;
+    }
+
+    /// <summary>Fills empty braille "cells" in a corpus from the current tables (unverified golden values).</summary>
+    static int CorpusFill(Opts o)
+    {
+        var path = o.Positional.FirstOrDefault() ?? throw new ArgumentException("corpus file?");
+        var corpus = JsonSerializer.Deserialize<ThaiBraille.Core.Corpus>(File.ReadAllText(path), ThaiBraille.Core.Corpus.Json)!;
+        var seg = ThaiSegmenter.LoadDefault();
+        int n = 0;
+        foreach (var c in corpus.Braille.Where(c => string.IsNullOrEmpty(c.Cells)))
+        {
+            var e = new BrailleEngine(new BrailleProfile { Table = c.Table, CellsPerLine = 10_000, ParagraphIndent = 0 }, seg);
+            c.Cells = CorpusRunner.Cells(e, c.Text); c.Verified = false; n++;
+        }
+        File.WriteAllText(path, JsonSerializer.Serialize(corpus, ThaiBraille.Core.Corpus.Json) + "\n");
+        Console.WriteLine($"เติม golden {n} รายการ (verified=false)");
+        return 0;
+    }
+
+    static int Corpus(Opts o)
+    {
+        var path = o.Positional.FirstOrDefault() ?? throw new ArgumentException("corpus file?");
+        var res = CorpusRunner.Run(path, o.Get("--table"));
+        Console.WriteLine(res.Report);
+        return res.Failures == 0 ? 0 : 1;
+    }
+}
+
+/// <summary>Tiny option parser: --name value, --flag, -t value, positionals.</summary>
+sealed class Opts
+{
+    private readonly Dictionary<string, string?> _named = new();
+    public List<string> Positional { get; } = new();
+    private static readonly HashSet<string> Flags = new() { "--space-words", "--review-marks" };
+
+    public static Opts Parse(string[] a)
+    {
+        var o = new Opts();
+        for (int i = 0; i < a.Length; i++)
+        {
+            if (a[i].StartsWith('-') && a[i].Length > 1 && !a[i].Skip(1).All(char.IsDigit))
+            {
+                if (Flags.Contains(a[i]) || i + 1 >= a.Length) o._named[a[i]] = null;
+                else o._named[a[i]] = a[++i];
+            }
+            else o.Positional.Add(a[i]);
+        }
+        return o;
+    }
+    public string? Get(string k) => _named.TryGetValue(k, out var v) ? v : null;
+    public bool Has(string k) => _named.ContainsKey(k);
+    public int Int(string k, int def) => Get(k) is string s ? int.Parse(s) : def;
+}
