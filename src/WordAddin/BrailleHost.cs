@@ -279,6 +279,13 @@ namespace ThaiBraille.WordAddin
             MessageBox.Show(Owner(), msg, Caption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
+        /// <summary>Stops the translator service (used by self tests and before files are replaced).</summary>
+        public void ShutdownService()
+        {
+            try { WithService(c => c.Call("shutdown")); } catch { }
+            if (_client != null) { _client.Dispose(); _client = null; }
+        }
+
         public virtual void Dispose()
         {
             if (_client != null) { _client.Dispose(); _client = null; }

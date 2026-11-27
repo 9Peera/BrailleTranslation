@@ -131,6 +131,11 @@ foreach ($p in @("WINWORD", "notepad++")) {
 
 $npp = Find-NotepadPlusPlus
 
+# A running translator (tbs serve) or app from this install would lock its files.
+foreach ($name in @("tbs", "ThaiBrailleStudio")) {
+    Get-Process $name -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($Target, [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue
+}
+
 if ($Uninstall) {
     Remove-WordRegistration
     if (Test-Path $AppKey) { Remove-ItemProperty $AppKey -Name StudioPath, CorePath -ErrorAction SilentlyContinue }   # settings stay
@@ -203,7 +208,8 @@ if ($Test) {
     }
     $r = Join-Path $env:TEMP "tbs-studio-selftest.txt"
     if (Test-Path $r) { Remove-Item $r -Force }
-    $p = Start-Process $studioExe -ArgumentList @("--mode", "selftest", "--result", "`"$r`"") -Wait -PassThru
+    $p = Start-Process $studioExe -ArgumentList @("--mode", "selftest", "--result", "`"$r`"") -PassThru
+    $p.WaitForExit()
     Get-Content $r -Encoding UTF8
     if ($p.ExitCode -ne 0) { throw "Thai Braille Studio self test failed" }
 }

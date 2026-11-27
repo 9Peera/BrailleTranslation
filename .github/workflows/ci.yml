@@ -13,6 +13,7 @@ jobs:
   windows:
     name: Windows x64 (official liblouis-w64, system ICU + SQLite)
     runs-on: windows-latest
+    timeout-minutes: 40
     env:
       PYTHONUTF8: "1"
     steps:
@@ -93,7 +94,8 @@ jobs:
           powershell.exe -NoProfile -Command "`$ErrorActionPreference='Stop'; `$a=[Reflection.Assembly]::LoadFrom('$env:LOCALAPPDATA\ThaiBrailleStudio\word\ThaiBraille.WordAddin.dll'); [Activator]::CreateInstance(`$a.GetType('ThaiBraille.WordAddin.Connect')).SelfTest()"
           if ($LASTEXITCODE) { exit 1 }
           $r = "$env:TEMP\studio-selftest.txt"
-          $p = Start-Process $studio -ArgumentList @("--mode", "selftest", "--result", "`"$r`"") -Wait -PassThru
+          $p = Start-Process $studio -ArgumentList @("--mode", "selftest", "--result", "`"$r`"") -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "studio self test timed out" }
           Get-Content $r -Encoding UTF8
           if ($p.ExitCode -ne 0) { throw "studio self test" }
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ps -Uninstall

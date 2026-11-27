@@ -120,6 +120,7 @@ namespace ThaiBraille.Studio
             if (!BrailleHost.BuildInkRtf(snap, res, host.Settings).StartsWith("{\\rtf1")) throw new Exception("rtf");
             sb.AppendLine("ok  ink RTF");
             sb.AppendLine("server " + BrailleHost.FindServer(host.Settings));
+            host.ShutdownService();
             return sb.ToString();
         }
 
