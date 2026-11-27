@@ -114,12 +114,15 @@ function Test-Writable([string]$dir) {
 }
 
 function New-Shortcut([string]$path, [string]$target, [string]$description) {
+    # WScript.Shell cannot save to a non-ASCII path, so save under an ASCII name and rename.
+    $tmp = Join-Path (Split-Path $path) ("tbs-" + [Guid]::NewGuid().ToString("N") + ".lnk")
     $sh = New-Object -ComObject WScript.Shell
-    $lnk = $sh.CreateShortcut($path)
+    $lnk = $sh.CreateShortcut($tmp)
     $lnk.TargetPath = $target
     $lnk.WorkingDirectory = Split-Path $target
     $lnk.Description = $description
     $lnk.Save()
+    Move-Item -LiteralPath $tmp -Destination $path -Force
 }
 
 foreach ($p in @("WINWORD", "notepad++")) {
