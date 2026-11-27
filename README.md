@@ -19,6 +19,7 @@
 | **ระยะ 2:** เลขหน้าเบรลล์ (ล่าง/บนขวา), หัวเรื่อง (`#` Markdown หรือสไตล์ที่ส่งมา) จัดกึ่งกลางพร้อมบรรทัดว่าง | ✓ |
 | **ระยะ 2:** บริการ `tbs serve` (JSON-RPC 2.0 ผ่าน named pipe รายผู้ใช้ หรือ stdio) — ดู `docs/service-protocol.md` | ✓ |
 | **ระยะ 2:** ไคลเอนต์ C# (C# 7.3 / netstandard2.0 สำหรับ VSTO Word) และ Python (สำหรับส่วนเสริม NVDA) | ✓ |
+| **ระยะ 3 (ทำก่อน):** ส่วนเสริม NVDA — แปลจาก Notepad/Notepad++/Word/ทุกโปรแกรม, พรีวิวที่เส้นเบรลล์แสดงตรงทุกจุด, Enter/routing กลับไปคำต้นฉบับ, แก้คำด้วย 6 จุด, บันทึก BRF/PEF, ไทย/อังกฤษ | ✓ (ทดสอบนอก NVDA แล้ว รอทดสอบใน NVDA จริง) |
 | **ระยะ 2:** Word Add-in (Ribbon, Task Pane, พิมพ์ 6 จุด) — ต้อง build/ทดสอบบน Windows + Office | ยังไม่เริ่ม |
 
 ## เริ่มใช้งาน (Windows)
@@ -31,6 +32,9 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 dist\tbs\tbs.exe info
 dist\tbs\tbs.exe translate -f samples\sample-th.txt --table th-g2.ctb --paper braille-11x11.5 -o out.brf
 ```
+
+ส่วนเสริม NVDA: `python nvda-addon/build_addon.py --out dist --core dist\tbs` แล้วติดตั้ง `dist\thaiBrailleStudio-0.1.0.nvda-addon`
+(ต้องมี .NET 8 Runtime) หรือดาวน์โหลดไฟล์ที่ CI สร้างจากแท็บ Actions → artifact `thaibraille-studio-win-x64`
 
 Linux (สำหรับนักพัฒนา): ติดตั้ง liblouis 3.39+, ICU, SQLite แล้ว `scripts/build.sh`
 (ถ้าเข้า NuGet ไม่ได้ ตั้ง `TBS_OFFLINE=1` — จะ build ไคลเอนต์ C# เฉพาะ net8.0 แทน netstandard2.0)
@@ -72,6 +76,8 @@ src/BrailleCore.Cli/      โปรแกรม tbs
 src/BrailleCore.Client/   ไคลเอนต์ C# ไฟล์เดียว (C# 7.3, ไม่มี dependency) สำหรับ Word Add-in
 clients/python/           tbs_client.py สำหรับส่วนเสริม NVDA (Python 3.7+, stdlib เท่านั้น)
 tests/python/             ทดสอบไคลเอนต์ Python กับ tbs serve จริง
+nvda-addon/               ส่วนเสริม NVDA (build_addon.py สร้าง .nvda-addon, tests/ ทดสอบโดยไม่ต้องมี NVDA)
+.github/workflows/ci.yml  CI: Windows (liblouis-w64 ทางการ) + Linux
 tests/BrailleCore.Tests/  ชุดทดสอบอัตโนมัติ (ตัวรันในตัว ไม่ต้องใช้ xUnit)
 data/dict/                words_th.txt, syllables_th.txt (PyThaiNLP, CC0), words_extra_th.txt (คำโดเมน)
 data/tables/              ตาราง liblouis 3.39.0 ที่ตารางไทยใช้ (16 ไฟล์, LGPL-2.1+)
@@ -103,6 +109,8 @@ scripts/                  fetch-liblouis.ps1, build.ps1, build.sh, collect_table
 - liblouis และตาราง: LGPL-2.1-or-later (เรียกแบบ dynamic link) — ตารางไทย © กองทุนอักษรเบรลล์ไทย/มูลนิธิช่วยคนตาบอดแห่งประเทศไทยฯ
 - words_th.txt, syllables_th.txt: CC0 (PyThaiNLP) — ดู `data/dict/LICENSE-pythainlp-corpus.md`
 - ICU, SQLite: ใช้รุ่นที่มากับระบบปฏิบัติการ
-- โค้ดของโครงการนี้: ยังไม่ได้กำหนดสัญญาอนุญาต (รอการตัดสินใจของ SAINT Technology)
+- โค้ดของโครงการนี้: GNU GPL v2 (ดู `LICENSE`)
+
+[![CI](https://github.com/9Peera/BrailleTranslation/actions/workflows/ci.yml/badge.svg)](https://github.com/9Peera/BrailleTranslation/actions/workflows/ci.yml)
 
 ผู้พัฒนา: Peera Pilarit

@@ -7,3 +7,8 @@ native/win-x64/*.dll
 *.db-shm
 .vs/
 *.user
+__pycache__/
+*.pyc
+nvda-addon/addon/locale/*/LC_MESSAGES/*.mo
+nvda-addon/addon/doc/*/readme.html
+*.nvda-addon

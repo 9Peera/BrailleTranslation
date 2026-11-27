@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows x64 (official liblouis-w64, system ICU + SQLite)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Fetch liblouis
+        shell: pwsh
+        run: ./scripts/fetch-liblouis.ps1
+      - name: Build
+        run: dotnet build -c Release
+      - name: Unit + integration tests
+        run: dotnet run --project tests/BrailleCore.Tests -c Release --no-build
+      - name: Publish CLI
+        run: dotnet publish src/BrailleCore.Cli -c Release -r win-x64 --self-contained false -o dist/tbs
+      - name: CLI smoke test
+        shell: pwsh
+        run: |
+          ./dist/tbs/tbs.exe info
+          ./dist/tbs/tbs.exe corpus data/corpus/thai-core.json
+          ./dist/tbs/tbs.exe translate -f samples/sample-th.txt --table th-g2.ctb --paper braille-11x11.5 -o dist/sample-th-g2.brf
+      - name: Python client test (named pipe, auto-start service)
+        run: python tests/python/test_client.py dist/tbs/tbs.exe
+      - name: NVDA add-on tests and package
+        run: |
+          python nvda-addon/tests/test_logic.py
+          python nvda-addon/build_addon.py --out dist --core dist/tbs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thaibraille-studio-win-x64
+          path: |
+            dist/tbs
+            dist/*.nvda-addon
+            dist/*.brf
+
+  linux:
+    name: Linux (liblouis 3.39.0 built from source, UCS-4 like Windows)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build liblouis 3.39.0 (--enable-ucs4)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq autoconf automake libtool pkg-config texinfo libicu-dev libsqlite3-0
+          git clone -q --depth 1 --branch v3.39.0 https://github.com/liblouis/liblouis.git /tmp/liblouis
+          cd /tmp/liblouis && ./autogen.sh >/dev/null && ./configure -q --enable-ucs4 --prefix=/tmp/louis && make -s -j4 && make -s install
+      - name: Build and test
+        env:
+          TBS_LIBLOUIS: /tmp/louis/lib/liblouis.so.20
+        run: |
+          dotnet build -c Release
+          dotnet run --project tests/BrailleCore.Tests -c Release --no-build
+          python3 tests/python/test_client.py src/BrailleCore.Cli/bin/Release/net8.0/tbs
+          python3 nvda-addon/tests/test_logic.py
