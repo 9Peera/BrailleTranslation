@@ -1,0 +1,383 @@
+// BrailleCore client for the Word add-in (VSTO, .NET Framework 4.8) and any other .NET host.
+// Single file, C# 7.3, no dependencies: talks JSON-RPC 2.0 (one message per line) over the per-user
+// named pipe opened by "tbs serve". Starts the service on demand when a path to tbs.exe is given.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.IO.Pipes;
+using System.Linq;
+using System.Text;
+
+namespace ThaiBraille.Client
+{
+    public sealed class BrailleCoreException : Exception
+    {
+        public int Code { get; private set; }
+        public BrailleCoreException(int code, string message) : base(message) { Code = code; }
+    }
+
+    /// <summary>Layout options sent with each request (all optional; service defaults apply).</summary>
+    public sealed class BrailleProfileOptions
+    {
+        public string Table = "th-g1.utb";
+        public int? Width;
+        public int? Lines;
+        public string Paper;          // a4, braille-11x11.5, letter, ...
+        public int? Indent;
+        public bool SpaceWords;
+        public bool ReviewMarks;
+        public bool Markdown;
+        public string PageNumbers = "None"; // None, BottomRight, TopRight
+
+        internal Dictionary<string, object> ToJson()
+        {
+            var d = new Dictionary<string, object>
+            {
+                { "table", Table }, { "spaceWords", SpaceWords }, { "reviewMarks", ReviewMarks },
+                { "markdown", Markdown }, { "pageNumbers", PageNumbers },
+            };
+            if (Width.HasValue) d["width"] = Width.Value;
+            if (Lines.HasValue) d["lines"] = Lines.Value;
+            if (Indent.HasValue) d["indent"] = Indent.Value;
+            if (Paper != null) d["paper"] = Paper;
+            return d;
+        }
+    }
+
+    public sealed class CellSpan
+    {
+        public int Cell, Cells, Start, Length;
+        public string[] Flags;
+        public long? RuleId;
+        public bool NeedsReview { get { return Flags != null && Flags.Length > 0; } }
+    }
+
+    public sealed class BrailleLine
+    {
+        public string Cells;
+        public List<CellSpan> Spans = new List<CellSpan>();
+        public bool IsPageNumber;
+
+        /// <summary>Source offset (in the text that was sent) for a routing-key press, or -1.</summary>
+        public int SourceAt(int cell)
+        {
+            foreach (var s in Spans) if (cell >= s.Cell && cell < s.Cell + Math.Max(1, s.Cells)) return s.Start;
+            return -1;
+        }
+    }
+
+    public sealed class BraillePage
+    {
+        public int Number;
+        public List<BrailleLine> Lines = new List<BrailleLine>();
+    }
+
+    public sealed class ReviewItem
+    {
+        public int Start, Length;
+        public string Text, Kind;
+        public string[] Flags;
+    }
+
+    public sealed class TranslateResult
+    {
+        public List<BraillePage> Pages = new List<BraillePage>();
+        public List<ReviewItem> Review = new List<ReviewItem>();
+        public List<long> AppliedRuleIds = new List<long>();
+        public int PageCount, LineCount, LongWordSplits, HardSplits;
+        public string Unicode, Brf, Pef;
+    }
+
+    public sealed class BrailleCoreClient : IDisposable
+    {
+        private readonly string _pipeName;
+        private readonly string _serverExe;
+        private readonly int _timeoutMs;
+        private NamedPipeClientStream _pipe;
+        private StreamReader _reader;
+        private StreamWriter _writer;
+        private long _nextId;
+        private readonly object _gate = new object();
+
+        /// <param name="pipeName">Defaults to the per-user name used by "tbs serve".</param>
+        /// <param name="serverExe">Path to tbs.exe; when set, the service is started if it is not running.</param>
+        public BrailleCoreClient(string pipeName = null, string serverExe = null, int connectTimeoutMs = 4000)
+        {
+            _pipeName = pipeName ?? DefaultPipeName;
+            _serverExe = serverExe;
+            _timeoutMs = connectTimeoutMs;
+        }
+
+        public static string DefaultPipeName { get { return "ThaiBrailleStudio.Core." + Environment.UserName; } }
+
+        public bool IsConnected { get { return _pipe != null && _pipe.IsConnected; } }
+
+        public void Connect()
+        {
+            if (IsConnected) return;
+            if (TryConnect(_serverExe == null ? _timeoutMs : 300)) return;
+            if (_serverExe == null) throw new BrailleCoreException(-1, "BrailleCore service is not running (pipe " + _pipeName + ").");
+            var psi = new ProcessStartInfo(_serverExe, "serve --pipe \"" + _pipeName + "\"")
+            {
+                UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
+            };
+            Process.Start(psi);
+            var deadline = DateTime.UtcNow.AddMilliseconds(Math.Max(_timeoutMs, 8000));
+            while (DateTime.UtcNow < deadline) { if (TryConnect(500)) return; }
+            throw new BrailleCoreException(-1, "Started " + _serverExe + " but could not connect to pipe " + _pipeName + ".");
+        }
+
+        private bool TryConnect(int ms)
+        {
+            try
+            {
+                var p = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.None);
+                p.Connect(ms);
+                _pipe = p;
+                var utf8 = new UTF8Encoding(false);
+                _reader = new StreamReader(p, utf8, false, 65536);
+                _writer = new StreamWriter(p, utf8, 65536) { AutoFlush = true, NewLine = "\n" };
+                return true;
+            }
+            catch (TimeoutException) { return false; }
+            catch (IOException) { return false; }
+        }
+
+        /// <summary>Raw JSON-RPC call. Returns the "result" value (Dictionary / List / string / double / long / bool / null).</summary>
+        public object Call(string method, Dictionary<string, object> parameters = null)
+        {
+            lock (_gate)
+            {
+                Connect();
+                long id = ++_nextId;
+                var req = new Dictionary<string, object> { { "jsonrpc", "2.0" }, { "id", id }, { "method", method } };
+                if (parameters != null) req["params"] = parameters;
+                _writer.WriteLine(MiniJson.Write(req));
+                var line = _reader.ReadLine();
+                if (line == null) { Dispose(); throw new BrailleCoreException(-1, "BrailleCore service closed the connection."); }
+                var resp = MiniJson.Parse(line) as Dictionary<string, object>;
+                if (resp == null) throw new BrailleCoreException(-32700, "Invalid response");
+                object err;
+                if (resp.TryGetValue("error", out err) && err is Dictionary<string, object>)
+                {
+                    var e = (Dictionary<string, object>)err;
+                    throw new BrailleCoreException(Convert.ToInt32(e["code"], CultureInfo.InvariantCulture), Convert.ToString(e["message"], CultureInfo.InvariantCulture));
+                }
+                object result;
+                resp.TryGetValue("result", out result);
+                return result;
+            }
+        }
+
+        public Dictionary<string, object> Info() { return (Dictionary<string, object>)Call("info"); }
+
+        /// <param name="docRules">Document-level corrections stored with the document (CorrectionRule JSON objects).</param>
+        /// <param name="outputs">Any of "unicode", "brf", "pef".</param>
+        public TranslateResult Translate(string text, BrailleProfileOptions profile = null,
+            IEnumerable<Dictionary<string, object>> docRules = null, IEnumerable<string> outputs = null, string title = null)
+        {
+            var p = new Dictionary<string, object> { { "text", text }, { "profile", (profile ?? new BrailleProfileOptions()).ToJson() } };
+            if (docRules != null) p["docRules"] = docRules.Cast<object>().ToList();
+            if (outputs != null) p["outputs"] = outputs.Cast<object>().ToList();
+            if (title != null) p["title"] = title;
+            var r = (Dictionary<string, object>)Call("translate", p);
+            var res = new TranslateResult();
+            foreach (Dictionary<string, object> pg in (List<object>)r["pages"])
+            {
+                var page = new BraillePage { Number = Int(pg["number"]) };
+                foreach (Dictionary<string, object> ln in (List<object>)pg["lines"])
+                {
+                    var line = new BrailleLine { Cells = (string)ln["cells"], IsPageNumber = ln.ContainsKey("pageNumber") && ln["pageNumber"] is bool && (bool)ln["pageNumber"] };
+                    foreach (Dictionary<string, object> sp in (List<object>)ln["spans"])
+                        line.Spans.Add(new CellSpan
+                        {
+                            Cell = Int(sp["cell"]), Cells = Int(sp["cells"]), Start = Int(sp["start"]), Length = Int(sp["length"]),
+                            Flags = Strings(sp["flags"]), RuleId = sp["ruleId"] == null ? (long?)null : Convert.ToInt64(sp["ruleId"], CultureInfo.InvariantCulture),
+                        });
+                    page.Lines.Add(line);
+                }
+                res.Pages.Add(page);
+            }
+            foreach (Dictionary<string, object> rv in (List<object>)r["review"])
+                res.Review.Add(new ReviewItem { Start = Int(rv["start"]), Length = Int(rv["length"]), Text = (string)rv["text"], Kind = (string)rv["kind"], Flags = Strings(rv["flags"]) });
+            foreach (var id in (List<object>)r["appliedRuleIds"]) res.AppliedRuleIds.Add(Convert.ToInt64(id, CultureInfo.InvariantCulture));
+            var st = (Dictionary<string, object>)r["stats"];
+            res.PageCount = Int(st["pages"]); res.LineCount = Int(st["lines"]);
+            res.LongWordSplits = Int(st["longWordSplits"]); res.HardSplits = Int(st["hardSplits"]);
+            res.Unicode = r["unicode"] as string; res.Brf = r["brf"] as string; res.Pef = r["pef"] as string;
+            return res;
+        }
+
+        /// <summary>Saves a correction typed with six keys (dots like "1245-136") in the user's store.</summary>
+        public Dictionary<string, object> AddBrailleCorrection(string word, string dots, string table, string scope = "User", string note = null)
+        {
+            var p = new Dictionary<string, object> { { "word", word }, { "dots", dots }, { "table", table }, { "scope", scope } };
+            if (note != null) p["note"] = note;
+            return (Dictionary<string, object>)Call("rules.add", p);
+        }
+
+        /// <summary>Saves a print correction; '|' marks word breaks (e.g. "ถูก|วาง").</summary>
+        public Dictionary<string, object> AddTextCorrection(string word, string correctText, string scope = "User")
+        {
+            return (Dictionary<string, object>)Call("rules.add", new Dictionary<string, object> { { "word", word }, { "text", correctText }, { "scope", scope } });
+        }
+
+        public string Chord(string keys) { return (string)((Dictionary<string, object>)Call("cells.chord", new Dictionary<string, object> { { "keys", keys } }))["cell"]; }
+
+        private static int Int(object o) { return Convert.ToInt32(o, CultureInfo.InvariantCulture); }
+        private static string[] Strings(object o) { var l = o as List<object>; return l == null ? new string[0] : l.Select(x => (string)x).ToArray(); }
+
+        public void Dispose()
+        {
+            if (_pipe != null) { try { _pipe.Dispose(); } catch (IOException) { } }
+            _pipe = null; _reader = null; _writer = null;
+        }
+    }
+
+    /// <summary>Minimal JSON reader/writer (objects → Dictionary, arrays → List, numbers → long or double).</summary>
+    public static class MiniJson
+    {
+        public static string Write(object v)
+        {
+            var sb = new StringBuilder();
+            WriteValue(sb, v);
+            return sb.ToString();
+        }
+
+        private static void WriteValue(StringBuilder sb, object v)
+        {
+            if (v == null) { sb.Append("null"); return; }
+            if (v is string) { WriteString(sb, (string)v); return; }
+            if (v is bool) { sb.Append((bool)v ? "true" : "false"); return; }
+            if (v is int || v is long || v is short) { sb.Append(Convert.ToInt64(v, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture)); return; }
+            if (v is double || v is float || v is decimal) { sb.Append(Convert.ToDouble(v, CultureInfo.InvariantCulture).ToString("R", CultureInfo.InvariantCulture)); return; }
+            var dict = v as IDictionary<string, object>;
+            if (dict != null)
+            {
+                sb.Append('{'); bool first = true;
+                foreach (var kv in dict) { if (!first) sb.Append(','); first = false; WriteString(sb, kv.Key); sb.Append(':'); WriteValue(sb, kv.Value); }
+                sb.Append('}'); return;
+            }
+            var seq = v as System.Collections.IEnumerable;
+            if (seq != null)
+            {
+                sb.Append('['); bool first = true;
+                foreach (var x in seq) { if (!first) sb.Append(','); first = false; WriteValue(sb, x); }
+                sb.Append(']'); return;
+            }
+            WriteString(sb, Convert.ToString(v, CultureInfo.InvariantCulture));
+        }
+
+        private static void WriteString(StringBuilder sb, string s)
+        {
+            sb.Append('"');
+            foreach (var c in s)
+            {
+                switch (c)
+                {
+                    case '"': sb.Append("\\\""); break;
+                    case '\\': sb.Append("\\\\"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    case '\f': sb.Append("\\f"); break;
+                    default:
+                        if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                        else sb.Append(c);
+                        break;
+                }
+            }
+            sb.Append('"');
+        }
+
+        public static object Parse(string json)
+        {
+            int i = 0;
+            var v = ParseValue(json, ref i);
+            SkipWs(json, ref i);
+            if (i != json.Length) throw new FormatException("Trailing characters in JSON");
+            return v;
+        }
+
+        private static void SkipWs(string s, ref int i) { while (i < s.Length && char.IsWhiteSpace(s[i])) i++; }
+
+        private static object ParseValue(string s, ref int i)
+        {
+            SkipWs(s, ref i);
+            if (i >= s.Length) throw new FormatException("Unexpected end of JSON");
+            char c = s[i];
+            if (c == '{')
+            {
+                var d = new Dictionary<string, object>(); i++;
+                SkipWs(s, ref i);
+                if (s[i] == '}') { i++; return d; }
+                while (true)
+                {
+                    SkipWs(s, ref i);
+                    var key = ParseString(s, ref i);
+                    SkipWs(s, ref i);
+                    if (s[i++] != ':') throw new FormatException("Expected ':'");
+                    d[key] = ParseValue(s, ref i);
+                    SkipWs(s, ref i);
+                    if (s[i] == ',') { i++; continue; }
+                    if (s[i] == '}') { i++; return d; }
+                    throw new FormatException("Expected ',' or '}'");
+                }
+            }
+            if (c == '[')
+            {
+                var l = new List<object>(); i++;
+                SkipWs(s, ref i);
+                if (s[i] == ']') { i++; return l; }
+                while (true)
+                {
+                    l.Add(ParseValue(s, ref i));
+                    SkipWs(s, ref i);
+                    if (s[i] == ',') { i++; continue; }
+                    if (s[i] == ']') { i++; return l; }
+                    throw new FormatException("Expected ',' or ']'");
+                }
+            }
+            if (c == '"') return ParseString(s, ref i);
+            if (s.Length - i >= 4 && string.CompareOrdinal(s, i, "true", 0, 4) == 0) { i += 4; return true; }
+            if (s.Length - i >= 5 && string.CompareOrdinal(s, i, "false", 0, 5) == 0) { i += 5; return false; }
+            if (s.Length - i >= 4 && string.CompareOrdinal(s, i, "null", 0, 4) == 0) { i += 4; return null; }
+            int start = i;
+            while (i < s.Length && "+-0123456789.eE".IndexOf(s[i]) >= 0) i++;
+            var num = s.Substring(start, i - start);
+            if (num.Length == 0) throw new FormatException("Unexpected character '" + c + "'");
+            long lv;
+            if (long.TryParse(num, NumberStyles.Integer, CultureInfo.InvariantCulture, out lv)) return lv;
+            return double.Parse(num, NumberStyles.Float, CultureInfo.InvariantCulture);
+        }
+
+        private static string ParseString(string s, ref int i)
+        {
+            if (s[i] != '"') throw new FormatException("Expected string");
+            i++;
+            var sb = new StringBuilder();
+            while (true)
+            {
+                char c = s[i++];
+                if (c == '"') return sb.ToString();
+                if (c != '\\') { sb.Append(c); continue; }
+                char e = s[i++];
+                switch (e)
+                {
+                    case '"': sb.Append('"'); break;
+                    case '\\': sb.Append('\\'); break;
+                    case '/': sb.Append('/'); break;
+                    case 'b': sb.Append('\b'); break;
+                    case 'f': sb.Append('\f'); break;
+                    case 'n': sb.Append('\n'); break;
+                    case 'r': sb.Append('\r'); break;
+                    case 't': sb.Append('\t'); break;
+                    case 'u': sb.Append((char)int.Parse(s.Substring(i, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture)); i += 4; break;
+                    default: throw new FormatException("Bad escape \\" + e);
+                }
+            }
+        }
+    }
+}

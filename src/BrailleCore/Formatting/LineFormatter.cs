@@ -10,6 +10,11 @@ public sealed record CellSpan(int CellStart, int CellLength, int SourceStart, in
 public sealed class BrailleLine
 {
     public StringBuilder Cells { get; } = new();
+    /// <summary>Paragraph index in the source (0-based), -1 for layout lines (blank lines, page numbers).</summary>
+    public int Paragraph { get; set; } = -1;
+    /// <summary>Layout line kept even though it has no text (blank line before a heading, page number).</summary>
+    public bool Fixed { get; set; }
+    public bool IsPageNumber { get; set; }
     public List<CellSpan> Spans { get; } = new();
     public int Length => Cells.Length;
     public override string ToString() => Cells.ToString();
@@ -21,6 +26,7 @@ public sealed class BrailleLine
 public sealed class BraillePage
 {
     public List<BrailleLine> Lines { get; } = new();
+    public int Number { get; set; }
 }
 
 public sealed class BrailleDocument
@@ -65,15 +71,24 @@ public sealed class LineFormatter
         public List<int> Breaks = new();
     }
 
-    public BrailleDocument Format(IReadOnlyList<BrailleToken> tokens)
+    private IReadOnlyList<ParagraphStyle> _styles = Array.Empty<ParagraphStyle>();
+    private int _para;
+    private ParagraphStyle Style(int p) => p < _styles.Count ? _styles[p] : ParagraphStyle.Body;
+
+    /// <param name="styles">Style per source paragraph (line); missing entries are Body.</param>
+    /// <param name="pageNumberCells">Renders a page number in braille (the engine uses the active table).</param>
+    public BrailleDocument Format(IReadOnlyList<BrailleToken> tokens, IReadOnlyList<ParagraphStyle>? styles = null,
+        Func<int, string>? pageNumberCells = null)
     {
+        _styles = styles ?? Array.Empty<ParagraphStyle>();
+        _para = 0;
         var doc = new BrailleDocument { CellsPerLine = _p.CellsPerLine, LinesPerPage = _p.LinesPerPage };
         var lines = new List<BrailleLine>();
-        BrailleLine line = NewLine(lines, paragraphStart: true);
+        BrailleLine line = StartParagraph(lines);
 
         foreach (var (unit, isSpace, isNewline) in Units(tokens))
         {
-            if (isNewline) { line = NewLine(lines, paragraphStart: true); continue; }
+            if (isNewline) { _para++; line = StartParagraph(lines); continue; }
             if (isSpace)
             {
                 if (IsLineEmpty(line)) continue;
@@ -109,23 +124,73 @@ public sealed class LineFormatter
             }
         }
 
-        // Drop trailing blank lines, then paginate.
+        // Drop trailing blank lines, centre headings, then paginate.
         while (lines.Count > 0 && IsLineEmpty(lines[^1])) lines.RemoveAt(lines.Count - 1);
-        for (int k = 0; k < lines.Count; k += _p.LinesPerPage)
-        {
-            var page = new BraillePage();
-            page.Lines.AddRange(lines.Skip(k).Take(_p.LinesPerPage));
-            doc.Pages.Add(page);
-        }
-        if (doc.Pages.Count == 0) doc.Pages.Add(new BraillePage());
+        lines.RemoveAll(l => IsLineEmpty(l) && !l.Fixed);
+        foreach (var l in lines.Where(l => l.Paragraph >= 0 && Style(l.Paragraph) != ParagraphStyle.Body)) Centre(l);
+        Paginate(doc, lines, pageNumberCells);
         return doc;
+    }
+
+    private void Paginate(BrailleDocument doc, List<BrailleLine> lines, Func<int, string>? numberCells)
+    {
+        bool numbered = _p.PageNumbers != PageNumberPosition.None && numberCells is not null && _p.LinesPerPage > 1;
+        int body = numbered ? _p.LinesPerPage - 1 : _p.LinesPerPage;
+        int k = 0, n = 1;
+        while (k < lines.Count || doc.Pages.Count == 0)
+        {
+            var page = new BraillePage { Number = n };
+            // A blank layout line is pointless at the top of a page.
+            while (k < lines.Count && lines[k].Fixed && IsLineEmpty(lines[k])) k++;
+            var bodyLines = lines.Skip(k).Take(body).ToList();
+            k += bodyLines.Count;
+            if (numbered)
+            {
+                var num = new BrailleLine { Fixed = true, IsPageNumber = true };
+                var cells = numberCells!(n);
+                if (cells.Length < _p.CellsPerLine) num.Cells.Append(BrailleCells.Blank, _p.CellsPerLine - cells.Length).Append(cells);
+                if (_p.PageNumbers == PageNumberPosition.TopRight) page.Lines.Add(num);
+                page.Lines.AddRange(bodyLines);
+                if (_p.PageNumbers == PageNumberPosition.BottomRight)
+                {
+                    while (page.Lines.Count < _p.LinesPerPage - 1) page.Lines.Add(new BrailleLine { Fixed = true });
+                    page.Lines.Add(num);
+                }
+            }
+            else page.Lines.AddRange(bodyLines);
+            doc.Pages.Add(page);
+            n++;
+            if (lines.Count == 0) break;
+        }
+    }
+
+    /// <summary>Centres a heading line, shifting its routing spans.</summary>
+    private void Centre(BrailleLine l)
+    {
+        var text = l.ToString().Trim(BrailleCells.Blank);
+        int lead = l.ToString().Length - l.ToString().TrimStart(BrailleCells.Blank).Length;
+        int pad = Math.Max(0, (_p.CellsPerLine - text.Length) / 2);
+        var spans = l.Spans.Select(s => s with { CellStart = s.CellStart - lead + pad }).ToList();
+        l.Cells.Clear(); l.Cells.Append(BrailleCells.Blank, pad).Append(text);
+        l.Spans.Clear(); l.Spans.AddRange(spans);
+    }
+
+    private BrailleLine StartParagraph(List<BrailleLine> lines)
+    {
+        var style = Style(_para);
+        if (style != ParagraphStyle.Body && lines.Any(l => !IsLineEmpty(l)))
+        {
+            if (lines.Count > 0 && IsLineEmpty(lines[^1]) && !lines[^1].Fixed) lines.RemoveAt(lines.Count - 1);
+            if (!(lines.Count > 0 && lines[^1].Fixed && IsLineEmpty(lines[^1]))) lines.Add(new BrailleLine { Fixed = true });
+        }
+        return NewLine(lines, paragraphStart: style == ParagraphStyle.Body);
     }
 
     private BrailleLine NewLine(List<BrailleLine> lines, bool paragraphStart)
     {
-        // Reuse an empty last line instead of stacking blank lines.
-        if (lines.Count > 0 && IsLineEmpty(lines[^1])) lines.RemoveAt(lines.Count - 1);
-        var l = new BrailleLine();
+        // Reuse an empty last line instead of stacking blank lines (layout blank lines are kept).
+        if (lines.Count > 0 && IsLineEmpty(lines[^1]) && !lines[^1].Fixed) lines.RemoveAt(lines.Count - 1);
+        var l = new BrailleLine { Paragraph = _para };
         if (paragraphStart && _p.ParagraphIndent > 0) l.Cells.Append(BrailleCells.Blank, Math.Min(_p.ParagraphIndent, _p.CellsPerLine - 1));
         lines.Add(l);
         return l;

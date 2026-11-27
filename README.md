@@ -1,4 +1,4 @@
-# ThaiBraille Studio — BrailleCore (ระยะ 1)
+# ThaiBraille Studio — BrailleCore (ระยะ 1 + ส่วนกลางของระยะ 2)
 
 แกนแปลอักษรเบรลล์ที่เข้าใจภาษาไทย ใช้ตาราง liblouis ของกองทุนอักษรเบรลล์ไทย (th-g0 / th-g1 / th-g2)
 ร่วมกับตัวตัดคำไทยหลายชั้น เพื่อให้ **ตัดบรรทัดตรงขอบเขตคำ** และ **จดจำคำที่ผู้ใช้แก้ไว้ใช้ครั้งถัดไป**
@@ -15,7 +15,11 @@
 | จัดบรรทัด/หน้า: ตัดที่ช่องว่างและระหว่างคำไทยเท่านั้น คำยาวเกินบรรทัดตัดที่พยางค์ | ✓ |
 | คลังคำแก้ (SQLite): คำ→จุด (พิมพ์ 6 จุด) และ คำ→คำที่ถูก (`ถูก\|วาง`), ขอบเขต ครั้งนี้/เอกสาร/ผู้ใช้/องค์กร, ประวัติ, นำเข้า/ส่งออก | ✓ |
 | ส่งออก BRF, PEF, Unicode braille; เครื่องหมายจุด 7–8 สำหรับพรีวิว/เส้นเบรลล์ | ✓ |
-| ชุดทดสอบภาษาไทย + ชุดทดสอบอัตโนมัติ 21 รายการ (ผ่านทั้ง liblouis แบบ 2 และ 4 ไบต์) | ✓ |
+| ชุดทดสอบภาษาไทย + ชุดทดสอบอัตโนมัติ 25 รายการ + ทดสอบ Python 9 รายการ (ผ่านทั้ง liblouis แบบ 2 และ 4 ไบต์) | ✓ |
+| **ระยะ 2:** เลขหน้าเบรลล์ (ล่าง/บนขวา), หัวเรื่อง (`#` Markdown หรือสไตล์ที่ส่งมา) จัดกึ่งกลางพร้อมบรรทัดว่าง | ✓ |
+| **ระยะ 2:** บริการ `tbs serve` (JSON-RPC 2.0 ผ่าน named pipe รายผู้ใช้ หรือ stdio) — ดู `docs/service-protocol.md` | ✓ |
+| **ระยะ 2:** ไคลเอนต์ C# (C# 7.3 / netstandard2.0 สำหรับ VSTO Word) และ Python (สำหรับส่วนเสริม NVDA) | ✓ |
+| **ระยะ 2:** Word Add-in (Ribbon, Task Pane, พิมพ์ 6 จุด) — ต้อง build/ทดสอบบน Windows + Office | ยังไม่เริ่ม |
 
 ## เริ่มใช้งาน (Windows)
 
@@ -29,6 +33,7 @@ dist\tbs\tbs.exe translate -f samples\sample-th.txt --table th-g2.ctb --paper br
 ```
 
 Linux (สำหรับนักพัฒนา): ติดตั้ง liblouis 3.39+, ICU, SQLite แล้ว `scripts/build.sh`
+(ถ้าเข้า NuGet ไม่ได้ ตั้ง `TBS_OFFLINE=1` — จะ build ไคลเอนต์ C# เฉพาะ net8.0 แทน netstandard2.0)
 (ตั้ง `TBS_LIBLOUIS=/path/liblouis.so.20` ได้ถ้า liblouis ไม่อยู่ใน library path)
 
 ## คำสั่ง `tbs`
@@ -46,6 +51,8 @@ tbs rules list | export f.json | import f.json | disable <id> | approve <id> | h
 tbs rules check --table th-g2.ctb               หาคำแก้ที่ตารางรุ่นใหม่ทำได้เองแล้ว (ลบได้)
 tbs chord FDJK   → ⠛ จุด 1 2 4 5                 ทดลองปุ่ม 6 จุด (F D S J K L)
 tbs corpus data/corpus/thai-core.json            รันชุดทดสอบภาษาไทย
+tbs serve [--pipe ชื่อ] [--stdio]                 บริการสำหรับ Word / Notepad++ / NVDA
+tbs translate -f bok.md --page-numbers bottom     ไฟล์ .md: บรรทัด # ## ### เป็นหัวเรื่อง
 ```
 
 ## โครงสร้าง
@@ -60,7 +67,11 @@ src/BrailleCore/          ไลบรารี (ไม่มี NuGet dependenc
   Formatting/             BrailleProfile (กระดาษ), LineFormatter (บรรทัด/หน้า/routing)
   Output/                 BRF, PEF, Unicode
   BrailleEngine.cs        จุดเรียกใช้หลัก
+  Service/                CoreService (JSON-RPC 2.0, named pipe รายผู้ใช้ / stdio)
 src/BrailleCore.Cli/      โปรแกรม tbs
+src/BrailleCore.Client/   ไคลเอนต์ C# ไฟล์เดียว (C# 7.3, ไม่มี dependency) สำหรับ Word Add-in
+clients/python/           tbs_client.py สำหรับส่วนเสริม NVDA (Python 3.7+, stdlib เท่านั้น)
+tests/python/             ทดสอบไคลเอนต์ Python กับ tbs serve จริง
 tests/BrailleCore.Tests/  ชุดทดสอบอัตโนมัติ (ตัวรันในตัว ไม่ต้องใช้ xUnit)
 data/dict/                words_th.txt, syllables_th.txt (PyThaiNLP, CC0), words_extra_th.txt (คำโดเมน)
 data/tables/              ตาราง liblouis 3.39.0 ที่ตารางไทยใช้ (16 ไฟล์, LGPL-2.1+)
@@ -83,7 +94,8 @@ scripts/                  fetch-liblouis.ps1, build.ps1, build.sh, collect_table
 
 - ผลเบรลล์ใน `data/corpus/thai-core.json` เป็น golden จากตารางปัจจุบัน (`verified: false`) — **ยังไม่มีผู้เชี่ยวชาญรับรอง** (จุดตรวจผ่าน G1)
 - เมื่อตัวตัดคำทั้งสองตัวผิดเหมือนกัน ระบบจับไม่ได้ (เช่น คนพิการทาง**การ**ได้ยิน → ทางการ) — แก้ด้วยพจนานุกรมโดเมนหรือคำแก้
-- การแปลกลับ (เบรลล์ → อักษรไทย) และการเลขหน้าเบรลล์/หัวกระดาษ อยู่ในระยะ 2
+- การแปลกลับ (เบรลล์ → อักษรไทย), หัวกระดาษซ้ำ (running head) และเลขหน้าต้นฉบับ ยังไม่ทำ
+- รูปแบบเลขหน้า/หัวเรื่องเบรลล์ไทย (ตำแหน่ง, บรรทัดว่าง, การจัดกึ่งกลาง) เป็นค่าตั้งต้นที่ต้องให้ผู้เชี่ยวชาญยืนยัน
 - ยังไม่ได้ทดสอบบน Windows จริง (ทดสอบบน Linux กับ liblouis ทั้งแบบ 2 และ 4 ไบต์ ซึ่งแบบ 4 ไบต์ตรงกับรุ่น Windows ทางการ)
 
 ## สัญญาอนุญาตของส่วนประกอบ

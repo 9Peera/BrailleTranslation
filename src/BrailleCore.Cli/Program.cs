@@ -28,11 +28,13 @@ static class Cli
           tbs translate (-t "ข้อความ" | -f file.txt) [-o out.brf|.pef|.txt]
                         [--table th-g0.utb|th-g1.utb|th-g2.ctb] [--width 40] [--lines 25] [--paper a4]
                         [--space-words] [--indent 2] [--review-marks] [--rules-db db] [--doc-rules rules.json]
+                        [--page-numbers none|bottom|top] [--markdown]   (ไฟล์ .md เปิด --markdown ให้อัตโนมัติ)
           tbs rules add --word คำ (--dots 1245-136 | --cells ⠛⠥ | --text "ถูก|วาง")
                         [--table th-g2.ctb|*] [--scope user|organization|document] [--note ...] [--db path]
           tbs rules list|export <file>|import <file>|disable <id>|history <id>|check [--db path] [--table ...]
           tbs dots 1245-136 | tbs dots ⠛⠥ | tbs chord FDJ
           tbs corpus <corpus.json> [--table ...]     run a test corpus (segmentation + braille golden)
+          tbs serve [--pipe name] [--stdio] [--rules-db db]   บริการ JSON-RPC สำหรับ Word / Notepad++ / NVDA
 
         ค่าเริ่มต้น: ตาราง th-g1.utb, 40 ช่อง x 25 บรรทัด, เขียนคำไทยติดกันตามต้นฉบับ
         ฐานข้อมูลคำแก้ของผู้ใช้: %AppData%/ThaiBrailleStudio/corrections.db
@@ -52,6 +54,7 @@ static class Cli
             "chord" => Chord(o),
             "corpus" => Corpus(o),
             "corpus-fill" => CorpusFill(o),
+            "serve" => Serve(o),
             _ => throw new ArgumentException($"Unknown command '{args[0]}'. Run 'tbs help'."),
         };
     }
@@ -80,6 +83,14 @@ static class Cli
             ParagraphIndent = o.Int("--indent", 2),
             SpaceBetweenThaiWords = o.Has("--space-words"),
             ReviewMarks = o.Has("--review-marks"),
+            MarkdownHeadings = o.Has("--markdown") || (o.Get("-f") is string f && f.EndsWith(".md", StringComparison.OrdinalIgnoreCase)),
+            PageNumbers = (o.Get("--page-numbers") ?? "none").ToLowerInvariant() switch
+            {
+                "none" => PageNumberPosition.None,
+                "bottom" => PageNumberPosition.BottomRight,
+                "top" => PageNumberPosition.TopRight,
+                var x => throw new ArgumentException($"--page-numbers {x}: use none, bottom or top"),
+            },
         };
         if (o.Get("--paper") is string paper)
         {
@@ -246,6 +257,23 @@ static class Cli
         return 0;
     }
 
+    /// <summary>Runs the local JSON-RPC service for Word / Notepad++ / NVDA (design doc section 4).</summary>
+    static int Serve(Opts o)
+    {
+        var rulesPath = o.Get("--rules-db") ?? CorrectionStore.DefaultUserPath();
+        using var svc = new ThaiBraille.Core.Service.CoreService(ThaiSegmenter.LoadDefault(), rulesPath);
+        if (o.Has("--stdio"))
+        {
+            svc.ServeStreamAsync(Console.OpenStandardInput(), Console.OpenStandardOutput()).GetAwaiter().GetResult();
+            return 0;
+        }
+        var pipe = o.Get("--pipe") ?? ThaiBraille.Core.Service.CoreService.DefaultPipeName;
+        Console.Error.WriteLine($"BrailleCore service on pipe '{pipe}' (rules: {rulesPath}). Ctrl+C to stop.");
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; svc.Handle("{\"jsonrpc\":\"2.0\",\"method\":\"shutdown\"}"); };
+        svc.ServePipeAsync(pipe, m => Console.Error.WriteLine(m)).GetAwaiter().GetResult();
+        return 0;
+    }
+
     static int Corpus(Opts o)
     {
         var path = o.Positional.FirstOrDefault() ?? throw new ArgumentException("corpus file?");
@@ -260,7 +288,7 @@ sealed class Opts
 {
     private readonly Dictionary<string, string?> _named = new();
     public List<string> Positional { get; } = new();
-    private static readonly HashSet<string> Flags = new() { "--space-words", "--review-marks" };
+    private static readonly HashSet<string> Flags = new() { "--space-words", "--review-marks", "--markdown", "--stdio" };
 
     public static Opts Parse(string[] a)
     {

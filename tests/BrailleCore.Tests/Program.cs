@@ -163,6 +163,35 @@ t.Test("PEF is well-formed with one row per line", () =>
     T.Eq("12", x.Descendants(ns + "volume").Single().Attribute("cols")!.Value);
 });
 
+t.Test("markdown headings: centred, blank line before, routing maps past the # marker", () =>
+{
+    var input = "ข้อความแรก\n# หัวเรื่อง\nเนื้อหา";
+    var e = new BrailleEngine(new BrailleProfile { CellsPerLine = 30, MarkdownHeadings = true }, seg);
+    var r = e.Translate(input);
+    T.Eq(ParagraphStyle.Heading1, r.Styles[1]);
+    var lines = r.Document.AllLines.ToList();
+    T.True(lines[1].Fixed && lines[1].Length == 0, "blank line before heading");
+    var head = lines[2];
+    int lead = head.ToString().Length - head.ToString().TrimStart('⠀').Length;
+    int len = head.ToString().Trim('⠀').Length;
+    T.True(Math.Abs(lead - (30 - len) / 2) <= 0, $"centred lead={lead} len={len}");
+    T.Eq(input.IndexOf("หัว", StringComparison.Ordinal), r.OriginalIndex(head.Spans[0].SourceStart));
+});
+t.Test("page numbers in braille on every page, body lines reduced by one", () =>
+{
+    var e = new BrailleEngine(new BrailleProfile { CellsPerLine = 12, LinesPerPage = 4, PageNumbers = PageNumberPosition.BottomRight }, seg);
+    var r = e.Translate(string.Join(" ", Enumerable.Repeat("น้ำท่วมถนน", 10)));
+    T.True(r.Document.Pages.Count >= 2, "pages");
+    foreach (var p in r.Document.Pages)
+    {
+        T.Eq(4, p.Lines.Count);
+        T.True(p.Lines[^1].IsPageNumber, "last line is page number");
+        T.True(p.Lines[^1].ToString().EndsWith(e.PageNumberCells(p.Number)), "number right-aligned");
+        T.True(p.Lines[^1].Length <= 12, "fits");
+    }
+    T.Eq(Raw("th-g1.utb", "12"), e.PageNumberCells(12));
+});
+
 // ---------- corrections ----------
 string NewDb() => Path.Combine(Path.GetTempPath(), $"tbs-test-{Guid.NewGuid():N}.db");
 t.Test("braille correction applies to whole word only (ตาก ≠ ตากลม)", () =>
@@ -211,6 +240,55 @@ t.Test("store replaces old rule, keeps history, exports and imports", () =>
     T.Eq("⠃", st2.All().Single().Result);
     T.Throws(() => st.Add(new CorrectionRule { Kind = RuleKind.Braille, Source = "สอง คำ", Result = "⠁" }));
     T.Throws(() => st.Add(new CorrectionRule { Kind = RuleKind.Braille, Source = "คำ", Result = "abc" }));
+});
+
+// ---------- service + C# client over a real named pipe ----------
+t.Test("service over named pipe: C# client translate, routing offsets, corrections, errors", () =>
+{
+    var pipe = "tbs-test-" + Guid.NewGuid().ToString("N")[..8];
+    var db = NewDb();
+    using var svc = new ThaiBraille.Core.Service.CoreService(seg, db);
+    var server = Task.Run(() => svc.ServePipeAsync(pipe));
+    using var client = new ThaiBraille.Client.BrailleCoreClient(pipe, connectTimeoutMs: 5000);
+    var info = client.Info();
+    T.Eq("3.39.0", (string)info["liblouis"]);
+
+    var text = "ไปกินข้าว\r\nที่บ้าน ถูกวาง";
+    var r = client.Translate(text, new ThaiBraille.Client.BrailleProfileOptions { Table = "th-g2.ctb", Width = 12, Indent = 0 }, outputs: new[] { "brf", "pef" });
+    T.Eq(Raw("th-g2.ctb", "ไปกินข้าว"), r.Pages[0].Lines[0].Cells.Trim('\u2800'));
+    foreach (var line in r.Pages.SelectMany(p => p.Lines))
+        foreach (var span in line.Spans)
+            T.True(span.Start >= 0 && span.Start + span.Length <= text.Length, "span inside original text");
+    var wordAt = r.Pages[0].Lines[1].SourceAt(0);
+    T.Eq(text.IndexOf("ที่", StringComparison.Ordinal), wordAt);
+    T.Eq(2, r.Review.Count);
+    T.True(r.Brf!.Contains("\r\n") && r.Pef!.Contains("<pef"), "outputs");
+
+    var added = client.AddBrailleCorrection("ตาก", "2345-16-1245", "th-g1.utb");
+    T.Eq("Braille", (string)added["Kind"]);
+    var r2 = client.Translate("ตาก ตากลม", new ThaiBraille.Client.BrailleProfileOptions { Indent = 0 });
+    T.Eq("⠞⠡⠛", r2.Pages[0].Lines[0].Cells.Substring(0, 3));
+    T.Eq(1, r2.AppliedRuleIds.Count);
+    T.Eq('⠛', client.Chord("FDJK")[0]);
+
+    try { client.Call("nope"); T.True(false, "expected error"); }
+    catch (ThaiBraille.Client.BrailleCoreException e) { T.Eq(-32601, e.Code); }
+    try { client.Translate("x", new ThaiBraille.Client.BrailleProfileOptions { Table = "evil.ctb" }); T.True(false, "expected error"); }
+    catch (ThaiBraille.Client.BrailleCoreException e) { T.Eq(-32602, e.Code); }
+
+    client.Call("shutdown");
+    client.Dispose();
+    // wake the accept loop so it notices the shutdown
+    try { using var poke = new System.IO.Pipes.NamedPipeClientStream(".", pipe); poke.Connect(300); } catch (TimeoutException) { }
+    T.True(server.Wait(5000), "service stopped");
+});
+t.Test("MiniJson round trip (client JSON, no dependencies)", () =>
+{
+    var json = ThaiBraille.Client.MiniJson.Write(new Dictionary<string, object?> { ["a"] = "ไทย\"\n⠛", ["b"] = new List<object?> { 1L, 2.5, true, null } });
+    var back = (Dictionary<string, object>)ThaiBraille.Client.MiniJson.Parse(json);
+    T.Eq("ไทย\"\n⠛", (string)back["a"]);
+    var list = (List<object>)back["b"];
+    T.Eq(1L, (long)list[0]); T.Eq(2.5, (double)list[1]); T.Eq(true, (bool)list[2]); T.True(list[3] is null, "null");
 });
 
 // ---------- corpus ----------

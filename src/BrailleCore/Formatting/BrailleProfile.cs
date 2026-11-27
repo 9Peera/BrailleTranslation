@@ -1,5 +1,10 @@
 namespace ThaiBraille.Core.Formatting;
 
+public enum PageNumberPosition { None, BottomRight, TopRight }
+
+/// <summary>Paragraph style. Headings are centred with a blank line before them (convention to be confirmed).</summary>
+public enum ParagraphStyle { Body, Heading1, Heading2, Heading3 }
+
 /// <summary>Job profile: table + paper + layout choices (design doc sections 5–6). Defaults are provisional.</summary>
 public sealed record BrailleProfile
 {
@@ -18,6 +23,11 @@ public sealed record BrailleProfile
     public string? ContinuationCell { get; init; }
     /// <summary>Add dots 7–8 under words that need review (preview/display only, never printed).</summary>
     public bool ReviewMarks { get; init; }
+
+    /// <summary>Braille page number, right-aligned on its own line (reserves one line per page).</summary>
+    public PageNumberPosition PageNumbers { get; init; } = PageNumberPosition.None;
+    /// <summary>Treat lines starting with # / ## / ### as headings (Markdown, Notepad++).</summary>
+    public bool MarkdownHeadings { get; init; }
 
     public string Name { get; init; } = "default";
 

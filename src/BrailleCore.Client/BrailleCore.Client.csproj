@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- netstandard2.0 so the VSTO Word add-in (.NET Framework 4.8) can reference it.
+       Build with -p:TbsOffline=true where NuGet is unreachable (builds net8.0 only). -->
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(TbsOffline)' == 'true'">net8.0</TargetFrameworks>
+    <LangVersion>7.3</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>ThaiBraille.Client</AssemblyName>
+    <RootNamespace>ThaiBraille.Client</RootNamespace>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+</Project>
