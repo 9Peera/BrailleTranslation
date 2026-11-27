@@ -56,13 +56,22 @@ jobs:
           Copy-Item dist/word-build/ThaiBraille.WordAddin.dll "$pkg/word/"
           Copy-Item dist/tbs/* "$pkg/core" -Recurse
           Copy-Item scripts/install-word-addin.ps1, scripts/install-word-addin.cmd "$pkg/"
-      - name: Word add-in diagnostics (load without COM)
+      - name: Word add-in diagnostics (fusion log)
         shell: pwsh
+        continue-on-error: true
         run: |
+          New-Item -Force "HKLM:\SOFTWARE\Microsoft\Fusion" | Out-Null
+          Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Fusion" EnableLog 1 -Type DWord
+          Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Fusion" ForceLog 1 -Type DWord
+          Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Fusion" LogFailures 1 -Type DWord
+          Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Fusion" LogPath "C:\fuslog\" -Type String
+          New-Item -ItemType Directory -Force C:\fuslog | Out-Null
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File dist/ThaiBrailleStudio-Word/install-word-addin.ps1
-          Get-ChildItem -Recurse "HKCU:\Software\Classes\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}" | Format-List | Out-String -Width 300
-          Get-ChildItem "$env:LOCALAPPDATA\ThaiBrailleStudio\word"
-          powershell.exe -NoProfile -Command "`$a = [Reflection.Assembly]::LoadFrom('$env:LOCALAPPDATA\ThaiBrailleStudio\word\ThaiBraille.WordAddin.dll'); `$a.FullName; [Activator]::CreateInstance(`$a.GetType('ThaiBraille.WordAddin.Connect')).SelfTest()"
+          Get-ItemProperty "HKCU:\Software\Classes\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}\InprocServer32" | Format-List | Out-String -Width 300
+          powershell.exe -NoProfile -Command "try { (New-Object -ComObject ThaiBrailleStudio.WordAddin).SelfTest() } catch { `$_.Exception.ToString() }"
+          Get-ChildItem C:\fuslog -Recurse -Filter *.htm | Where-Object { $_.FullName -match 'ThaiBraille' } | ForEach-Object { $_.FullName; (Get-Content $_.FullName -Raw) -replace '<[^>]+>','' }
+          Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Fusion" EnableLog 0 -Type DWord
+          Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Fusion" ForceLog 0 -Type DWord
       - name: Word add-in COM self test (per-user install, 64-bit and 32-bit activation, uninstall)
         shell: pwsh
         run: |
