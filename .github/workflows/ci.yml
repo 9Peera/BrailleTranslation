@@ -56,6 +56,13 @@ jobs:
           Copy-Item dist/word-build/ThaiBraille.WordAddin.dll "$pkg/word/"
           Copy-Item dist/tbs/* "$pkg/core" -Recurse
           Copy-Item scripts/install-word-addin.ps1, scripts/install-word-addin.cmd "$pkg/"
+      - name: Word add-in diagnostics (load without COM)
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File dist/ThaiBrailleStudio-Word/install-word-addin.ps1
+          Get-ChildItem -Recurse "HKCU:\Software\Classes\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}" | Format-List | Out-String -Width 300
+          Get-ChildItem "$env:LOCALAPPDATA\ThaiBrailleStudio\word"
+          powershell.exe -NoProfile -Command "`$a = [Reflection.Assembly]::LoadFrom('$env:LOCALAPPDATA\ThaiBrailleStudio\word\ThaiBraille.WordAddin.dll'); `$a.FullName; [Activator]::CreateInstance(`$a.GetType('ThaiBraille.WordAddin.Connect')).SelfTest()"
       - name: Word add-in COM self test (per-user install, 64-bit and 32-bit activation, uninstall)
         shell: pwsh
         run: |
