@@ -17,6 +17,9 @@ namespace ThaiBraille.WordAddin.Logic
         public bool SpaceWords;
         public bool ReviewMarks;
         public string Embosser = "";                 // Windows printer name (Index driver or Generic / Text Only)
+        public string EmbosserId = "generic";     // Embossers.All id
+        public string EmbosserPaper = "";            // paper of that model; fills cells/lines when Width/Lines are 0
+        public bool Duplex;                          // interpoint (both sides), where the model can
         public int Copies = 1;
         public bool Interline = true;                // ink print: text under each braille line
         public string ServerPath = "";
@@ -50,6 +53,7 @@ namespace ThaiBraille.WordAddin.Logic
                 ["Indent"] = Indent.ToString(ci), ["PageNumbers"] = PageNumbers, ["SpaceWords"] = SpaceWords ? "1" : "0",
                 ["ReviewMarks"] = ReviewMarks ? "1" : "0", ["Embosser"] = Embosser ?? "", ["Copies"] = Copies.ToString(ci),
                 ["Interline"] = Interline ? "1" : "0", ["ServerPath"] = ServerPath ?? "",
+                ["EmbosserModel"] = EmbosserId ?? "generic", ["EmbosserPaper"] = EmbosserPaper ?? "", ["Duplex"] = Duplex ? "1" : "0",
             };
         }
 
@@ -70,6 +74,9 @@ namespace ThaiBraille.WordAddin.Logic
             s.Copies = Int(d, "Copies", 1, 1, 99);
             s.Interline = Bool(d, "Interline", true);
             if (d.TryGetValue("ServerPath", out v)) s.ServerPath = v ?? "";
+            if (d.TryGetValue("EmbosserModel", out v)) s.EmbosserId = Embossers.Find(v).Id;
+            if (d.TryGetValue("EmbosserPaper", out v)) s.EmbosserPaper = Embossers.FindPaper(Embossers.Find(s.EmbosserId), v).Id;
+            s.Duplex = Bool(d, "Duplex", false);
             return s;
         }
 
@@ -87,13 +94,19 @@ namespace ThaiBraille.WordAddin.Logic
             return d.TryGetValue(k, out v) ? v == "1" || string.Equals(v, "true", StringComparison.OrdinalIgnoreCase) : def;
         }
 
+        public EmbosserModel Model { get { return Embossers.Find(EmbosserId); } }
+
+        /// <summary>Cells per line: the explicit value, else the embosser paper's (0 = translator picks from Paper).</summary>
+        public int EffectiveCells { get { return Width > 0 ? Width : (Model.Id != "generic" ? Embossers.FindPaper(Model, EmbosserPaper).Cells : 0); } }
+        public int EffectiveLines { get { return Lines > 0 ? Lines : (Model.Id != "generic" ? Embossers.FindPaper(Model, EmbosserPaper).Lines : 0); } }
+
         /// <summary>The profile sent to the BrailleCore service.</summary>
         public ThaiBraille.Client.BrailleProfileOptions ToProfile()
         {
             return new ThaiBraille.Client.BrailleProfileOptions
             {
                 Table = Table, Paper = Paper, Indent = Indent, PageNumbers = PageNumbers, SpaceWords = SpaceWords,
-                ReviewMarks = ReviewMarks, Width = Width > 0 ? Width : (int?)null, Lines = Lines > 0 ? Lines : (int?)null,
+                ReviewMarks = ReviewMarks, Width = EffectiveCells > 0 ? EffectiveCells : (int?)null, Lines = EffectiveLines > 0 ? EffectiveLines : (int?)null,
             };
         }
     }

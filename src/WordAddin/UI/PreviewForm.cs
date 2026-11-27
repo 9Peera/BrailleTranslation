@@ -16,7 +16,7 @@ namespace ThaiBraille.WordAddin.UI
     /// </summary>
     public sealed class PreviewForm : Form
     {
-        private readonly AddinController _host;
+        private readonly BrailleHost _host;
         private readonly SourceSnapshot _snap;
         private readonly TextBox _braille = new TextBox();
         private readonly ListBox _review = new ListBox();
@@ -29,7 +29,7 @@ namespace ThaiBraille.WordAddin.UI
         public int GoToStart { get; private set; }
         public int GoToLength { get; private set; }
 
-        public PreviewForm(AddinController host, SourceSnapshot snap, TranslateResult result)
+        public PreviewForm(BrailleHost host, SourceSnapshot snap, TranslateResult result)
         {
             _host = host; _snap = snap; Result = result; GoToStart = -1;
             Text = "ตัวอย่างอักษรเบรลล์ — " + snap.Title;
@@ -192,7 +192,7 @@ namespace ThaiBraille.WordAddin.UI
             }
             Safe(() =>
             {
-                if (_host.Correct(this, (object)_snap.Document, word)) Retranslate();
+                if (_host.Correct(this, _snap, word)) Retranslate();
             });
         }
 

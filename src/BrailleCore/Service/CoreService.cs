@@ -235,7 +235,7 @@ public sealed class CoreService : IDisposable
         var added = store.Add(rule with
         {
             Scope = scope,
-            Status = scope == RuleScope.Organization ? RuleStatus.PendingApproval : RuleStatus.Active,
+            Status = RuleStatus.Active,   // organisation corrections apply immediately (can be disabled later)
             CreatedBy = p["by"]?.GetValue<string>() ?? Environment.UserName,
             Note = p["note"]?.GetValue<string>(),
         });

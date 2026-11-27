@@ -270,6 +270,11 @@ t.Test("service over named pipe: C# client translate, routing offsets, correctio
     T.Eq("⠞⠡⠛", r2.Pages[0].Lines[0].Cells.Substring(0, 3));
     T.Eq(1, r2.AppliedRuleIds.Count);
     T.Eq('⠛', client.Chord("FDJK")[0]);
+    // Organisation corrections apply immediately (no approval step).
+    var org = client.AddTextCorrection("กวาง", "กวาง", "Organization");
+    T.Eq("Active", (string)org["Status"]);
+    var r3 = client.Translate("ถูกวาง", new ThaiBraille.Client.BrailleProfileOptions { Indent = 0 });
+    T.Eq(1, r3.AppliedRuleIds.Count);
 
     try { client.Call("nope"); T.True(false, "expected error"); }
     catch (ThaiBraille.Client.BrailleCoreException e) { T.Eq(-32601, e.Code); }
@@ -346,6 +351,52 @@ t.Test("Word add-in: ink print RTF with interline text, one page per braille pag
     T.True(!rtf.Contains("\\cf1\\fs20 x"), "no interline under page numbers");
     T.True(rtf.All(c => c < 128), "ASCII only");
     T.Eq("ภาษา ไทย", ThaiBraille.WordAddin.Logic.WordText.LineSource("ภาษา\nไทย ครับ", new[] { (0, 4), (5, 3) }));
+});
+
+t.Test("Index embossers: every model has papers within its limits, layout command per generation", () =>
+{
+    foreach (var m in ThaiBraille.WordAddin.Logic.Embossers.All)
+    {
+        T.True(m.Papers.Length > 0, m.Id);
+        foreach (var p in m.Papers) T.True(p.Cells <= m.MaxCells && p.Lines <= m.MaxLines, m.Id + " " + p.Id);
+    }
+    T.True(ThaiBraille.WordAddin.Logic.Embossers.All.Count(m => m.Id.StartsWith("index-")) >= 17, "all Index generations");
+    var v5 = ThaiBraille.WordAddin.Logic.Embossers.Find("index-everest-d-v5");
+    T.Eq("\u001bDBT0,TD0,LS50,DP2,MC3,PN0,CH30,LP27,BI0,TM0;", ThaiBraille.WordAddin.Logic.Embossers.LayoutCommand(v5, 30, 27, true, 3));
+    var v3 = ThaiBraille.WordAddin.Logic.Embossers.Find("index-4x4-pro-v3");
+    T.Eq("\u001bDBT0,TD0,LS50,DP1,PN0,IM1,OM0,TM0,BM0;", ThaiBraille.WordAddin.Logic.Embossers.LayoutCommand(v3, 32, 27, false, 1));
+    var s3 = ThaiBraille.WordAddin.Logic.Embossers.Find("index-basic-s-v3");
+    T.True(ThaiBraille.WordAddin.Logic.Embossers.LayoutCommand(s3, 32, 25, true, 1).Contains("DP1"), "Basic-S has no duplex");
+    T.Eq("", ThaiBraille.WordAddin.Logic.Embossers.LayoutCommand(ThaiBraille.WordAddin.Logic.Embossers.Find("index-basic-d-v2"), 40, 25, true, 1));
+    var brf = "ABC\r\n\fDEF\r\n";
+    var job = ThaiBraille.WordAddin.Logic.Embossers.Job(v5, brf, 30, 27, false, 2);
+    T.Eq(1, job.Sends); T.Eq(0x1b, (int)job.Data[0]); T.Eq(0x1a, (int)job.Data[^1]);
+    var old = ThaiBraille.WordAddin.Logic.Embossers.Job(ThaiBraille.WordAddin.Logic.Embossers.Find("index-basic-d-v2"), brf, 40, 25, false, 2);
+    T.Eq(2, old.Sends); T.Eq(brf, Encoding.ASCII.GetString(old.Data));
+    T.Throws(() => ThaiBraille.WordAddin.Logic.Embossers.Job(v3, brf, 43, 25, false, 1));
+    T.Throws(() => ThaiBraille.WordAddin.Logic.Embossers.Job(v5, "0123456789", 5, 25, false, 1));
+    var st = new ThaiBraille.WordAddin.Logic.AddinSettings { EmbosserId = "index-basic-d-v5", EmbosserPaper = "8.5x11" };
+    T.Eq(32, st.ToProfile().Width); T.Eq(25, st.ToProfile().Lines);
+    var back = ThaiBraille.WordAddin.Logic.AddinSettings.FromDictionary(st.ToDictionary());
+    T.Eq("index-basic-d-v5", back.EmbosserId); T.Eq("8.5x11", back.EmbosserPaper);
+    T.Eq("generic", ThaiBraille.WordAddin.Logic.AddinSettings.FromDictionary(new Dictionary<string, string> { ["EmbosserModel"] = "nope" }).EmbosserId);
+});
+t.Test("plain text files: UTF-8, UTF-16, Thai ANSI (874), offsets kept", () =>
+{
+    var dir = Path.Combine(Path.GetTempPath(), "tbs-pt-" + Guid.NewGuid().ToString("N")[..6]);
+    Directory.CreateDirectory(dir);
+    var text = "ภาษาไทย\r\nบรรทัดสอง";
+    File.WriteAllText(Path.Combine(dir, "u8.txt"), text, new UTF8Encoding(false));
+    File.WriteAllText(Path.Combine(dir, "u8bom.txt"), text, new UTF8Encoding(true));
+    File.WriteAllText(Path.Combine(dir, "u16.txt"), text, Encoding.Unicode);
+    var ansi = text.Select(c => c < 0x80 ? (byte)c : (byte)(c - 0x0E01 + 0xA1)).ToArray();
+    File.WriteAllBytes(Path.Combine(dir, "ansi.txt"), ansi);
+    foreach (var f in new[] { "u8.txt", "u8bom.txt", "u16.txt", "ansi.txt" })
+        T.Eq(text, ThaiBraille.WordAddin.Logic.PlainText.Read(Path.Combine(dir, f)), f);
+    var tt = ThaiBraille.WordAddin.Logic.PlainText.ToTranslatorText(text);
+    T.Eq(text.Length, tt.Length); T.True(!tt.Contains('\r'), "no CR");
+    T.Eq(Tuple.Create(2, 2), ThaiBraille.WordAddin.Logic.PlainText.LineColumn(tt, text.IndexOf("รร")));
+    Directory.Delete(dir, true);
 });
 
 return t.Summary();

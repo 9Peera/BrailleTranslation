@@ -1,0 +1,165 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Windows.Forms;
+using ThaiBraille.Client;
+using ThaiBraille.WordAddin;
+using ThaiBraille.WordAddin.Logic;
+using ThaiBraille.WordAddin.UI;
+
+namespace ThaiBraille.Studio
+{
+    /// <summary>
+    /// ThaiBrailleStudio.exe [file]                         open a text file (Notepad, "Send to", Start menu)
+    /// ThaiBrailleStudio.exe --input f --mode m [options]   used by the Notepad++ plugin
+    ///   --mode preview | correct | emboss | save-brf | save-pef | ink | settings | about | selftest
+    ///   --title name   --source original-file-path   --word w   --owner hwnd   --result file
+    /// In preview mode "goto START LENGTH" (UTF-16 offsets into the input text) is written to --result
+    /// when the user presses Enter on a braille cell.
+    /// </summary>
+    public static class Program
+    {
+        [STAThread]
+        public static int Main(string[] args)
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            var o = Options.Parse(args);
+            IWin32Window owner = o.Owner != IntPtr.Zero ? new Win32Window(o.Owner) : null;
+            using (var host = new StudioHost(owner))
+            {
+                try { return Run(host, o, owner); }
+                catch (Exception ex)
+                {
+                    if (o.Mode == "selftest") { Write(o.Result, "FAIL " + ex); return 1; }
+                    host.ShowError(ex);
+                    return 1;
+                }
+            }
+        }
+
+        private static int Run(StudioHost host, Options o, IWin32Window owner)
+        {
+            switch (o.Mode)
+            {
+                case "settings": host.ShowSettings(owner); return 0;
+                case "about": host.ShowAbout(owner, "Thai Braille Studio"); return 0;
+                case "selftest": Write(o.Result, SelfTest(host)); return 0;
+            }
+
+            if (o.Input == null)
+            {
+                using (var d = new OpenFileDialog { Title = "เลือกไฟล์ข้อความที่จะแปลเป็นอักษรเบรลล์", Filter = "ข้อความ (*.txt;*.md)|*.txt;*.md;*.markdown|ทุกไฟล์ (*.*)|*.*" })
+                {
+                    if (d.ShowDialog(owner) != DialogResult.OK) return 0;
+                    o.Input = d.FileName;
+                    o.Source = d.FileName;
+                }
+            }
+            var snap = new SourceSnapshot
+            {
+                Text = PlainText.ToTranslatorText(PlainText.Read(o.Input)),
+                FilePath = o.Source ?? "",
+                Title = o.Title ?? Path.GetFileName(o.Source ?? o.Input),
+            };
+            if (!string.IsNullOrEmpty(o.Source)) snap.Folder = Path.GetDirectoryName(o.Source) ?? "";
+
+            if (o.Mode == "correct")
+            {
+                if (host.Correct(owner, snap, (o.Word ?? "").Trim()))
+                    MessageBox.Show(owner, "บันทึกคำแก้แล้ว จะใช้ในการแปลครั้งต่อไป", BrailleHost.Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return 0;
+            }
+            if (snap.Text.Trim().Length == 0) throw new InvalidOperationException("ไม่มีข้อความให้แปล");
+            var res = host.Translate(snap);
+            switch (o.Mode)
+            {
+                case "emboss": host.Emboss(owner, res, snap.Title); return 0;
+                case "save-brf": host.Save(owner, res, "brf", snap); return 0;
+                case "save-pef": host.Save(owner, res, "pef", snap); return 0;
+                case "ink": host.InkPrint(snap, res); return 0;
+            }
+
+            // preview
+            while (true)
+            {
+                PreviewAction action; int start, length; TranslateResult last;
+                using (var f = new PreviewForm(host, snap, res))
+                {
+                    if (owner == null) { f.ShowInTaskbar = true; f.StartPosition = FormStartPosition.CenterScreen; }
+                    f.ShowDialog(owner);
+                    action = f.ChosenAction; start = f.GoToStart; length = f.GoToLength; last = f.Result;
+                }
+                res = last;
+                if (action == PreviewAction.InkPrint) { host.InkPrint(snap, res); return 0; }
+                if (action != PreviewAction.GoToSource) return 0;
+                if (o.Result != null)
+                {
+                    Write(o.Result, string.Format(CultureInfo.InvariantCulture, "goto {0} {1}", start, length));
+                    return 0;
+                }
+                // Standalone: tell where the word is (Notepad: Ctrl+G goes to a line), then return to the preview.
+                var lc = PlainText.LineColumn(snap.Text, start);
+                MessageBox.Show(owner, string.Format("คำนี้อยู่ที่บรรทัด {0} อักษรที่ {1} ของ {2}", lc.Item1, lc.Item2, snap.Title),
+                    BrailleHost.Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+
+        private static string SelfTest(StudioHost host)
+        {
+            var sb = new StringBuilder();
+            var snap = new SourceSnapshot { Text = PlainText.ToTranslatorText("อักษรเบรลล์ไทย\r\nบรรทัดที่สอง"), Title = "selftest.txt" };
+            var res = host.Translate(snap);
+            if (res.PageCount < 1 || string.IsNullOrEmpty(res.Brf)) throw new Exception("translate");
+            sb.AppendLine("ok  translate " + res.PageCount + " page(s)");
+            var job = Embossers.Job(Embossers.Find("index-everest-d-v5"), res.Brf, 30, 27, true, 2);
+            if (job.Sends != 1 || job.Data[0] != 0x1b) throw new Exception("index job");
+            sb.AppendLine("ok  Index V5 job " + job.Data.Length + " bytes");
+            if (!BrailleHost.BuildInkRtf(snap, res, host.Settings).StartsWith("{\\rtf1")) throw new Exception("rtf");
+            sb.AppendLine("ok  ink RTF");
+            sb.AppendLine("server " + BrailleHost.FindServer(host.Settings));
+            return sb.ToString();
+        }
+
+        private static void Write(string path, string text)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            File.WriteAllText(path, text, new UTF8Encoding(false));
+        }
+
+        private sealed class Options
+        {
+            public string Input, Source, Title, Word, Result, Mode = "preview";
+            public IntPtr Owner;
+
+            public static Options Parse(string[] args)
+            {
+                var o = new Options();
+                for (int i = 0; i < args.Length; i++)
+                {
+                    string a = args[i];
+                    Func<string> next = () => i + 1 < args.Length ? args[++i] : "";
+                    switch (a)
+                    {
+                        case "--input": o.Input = next(); break;
+                        case "--source": o.Source = next(); break;
+                        case "--title": o.Title = next(); break;
+                        case "--word": o.Word = next(); break;
+                        case "--result": o.Result = next(); break;
+                        case "--mode": o.Mode = next(); break;
+                        case "--owner":
+                            long h; if (long.TryParse(next(), NumberStyles.Integer, CultureInfo.InvariantCulture, out h)) o.Owner = new IntPtr(h);
+                            break;
+                        default:
+                            if (!a.StartsWith("--") && o.Input == null) { o.Input = a; o.Source = a; }
+                            break;
+                    }
+                }
+                if (o.Source == "") o.Source = null;
+                return o;
+            }
+        }
+    }
+}

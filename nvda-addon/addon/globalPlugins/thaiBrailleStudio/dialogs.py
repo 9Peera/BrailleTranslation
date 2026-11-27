@@ -280,7 +280,7 @@ class CorrectionDialog(wx.Dialog):
 			# Translators: correction scope.
 			_("for all my documents"),
 			# Translators: correction scope.
-			_("for the organisation (needs approval)")]))
+			_("for the whole organisation")]))
 		self.scope.SetSelection(1)
 		main.addDialogDismissButtons(self.CreateButtonSizer(wx.OK | wx.CANCEL))
 		self.mode.Bind(wx.EVT_RADIOBOX, lambda e: self._sync())

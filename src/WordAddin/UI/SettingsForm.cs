@@ -19,6 +19,9 @@ namespace ThaiBraille.WordAddin.UI
         private readonly CheckBox _marks = new CheckBox { Text = "ทำเครื่องหมายจุด 7–8 ที่คำที่ควรตรวจ (เฉพาะตัวอย่าง) (&M)", AutoSize = true };
         private readonly CheckBox _interline = new CheckBox { Text = "พิมพ์ข้อความใต้บรรทัดอักษรเบรลล์ เมื่อพิมพ์ด้วยเครื่องพิมพ์ปกติ (&I)", AutoSize = true };
         private readonly ComboBox _embosser = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Width = 360 };
+        private readonly ComboBox _model = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 360 };
+        private readonly ComboBox _embPaper = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 360 };
+        private readonly CheckBox _duplex = new CheckBox { Text = "พิมพ์สองหน้า (interpoint) (&D)", AutoSize = true };
         private readonly NumericUpDown _copies = Num(1, 99);
         private readonly TextBox _server = new TextBox { Width = 280 };
 
@@ -39,14 +42,22 @@ namespace ThaiBraille.WordAddin.UI
             _space.Checked = s.SpaceWords; _marks.Checked = s.ReviewMarks; _interline.Checked = s.Interline;
             try { foreach (string p in PrinterSettings.InstalledPrinters) _embosser.Items.Add(p); } catch { }
             _embosser.Text = s.Embosser ?? "";
+            _model.Items.AddRange(Embossers.All);
+            _model.SelectedItem = s.Model;
+            FillPapers(s.EmbosserPaper);
+            _duplex.Checked = s.Duplex;
+            _model.SelectedIndexChanged += (o, e) => FillPapers(null);
             _copies.Value = Math.Max(1, s.Copies);
             _server.Text = s.ServerPath ?? "";
 
             var t = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Fill };
             Row(t, "ตารางอักษรเบรลล์ (&G)", _table);
             Row(t, "ขนาดกระดาษ (&P)", _paper);
-            Row(t, "ช่องต่อบรรทัด (0 = ตามกระดาษ) (&C)", _width);
-            Row(t, "บรรทัดต่อหน้า (0 = ตามกระดาษ) (&L)", _lines);
+            Row(t, "รุ่นเครื่องพิมพ์อักษรเบรลล์ (&Y)", _model);
+            Row(t, "กระดาษของเครื่อง (&A)", _embPaper);
+            Row(t, "", _duplex);
+            Row(t, "ช่องต่อบรรทัด (0 = ตามกระดาษของเครื่อง) (&C)", _width);
+            Row(t, "บรรทัดต่อหน้า (0 = ตามกระดาษของเครื่อง) (&L)", _lines);
             Row(t, "ย่อหน้า (ช่อง) (&N)", _indent);
             Row(t, "เลขหน้า (&U)", _pageNumbers);
             Row(t, "", _space);
@@ -68,8 +79,9 @@ namespace ThaiBraille.WordAddin.UI
             var hint = new Label
             {
                 AutoSize = true, MaximumSize = new Size(620, 0), ForeColor = SystemColors.GrayText,
-                Text = "เครื่องพิมพ์ Index (Everest-D, Basic-D, 4X4 PRO, FanFold-D): ติดตั้งไดรเวอร์ของ Index หรือคิวพิมพ์ \"Generic / Text Only\" " +
-                       "บนพอร์ต USB/เครือข่ายของเครื่อง แล้วตั้งตารางอักษรเบรลล์ที่เครื่องเป็น US computer braille (BRF) และกำหนดขนาดหน้าให้ตรงกับที่ตั้งไว้ที่นี่",
+                Text = "เครื่อง Index: ติดตั้งไดรเวอร์ของ Index หรือคิวพิมพ์ \"Generic / Text Only\" บนพอร์ต USB/เครือข่ายของเครื่อง " +
+                       "และตั้งตารางอักษรเบรลล์ที่เครื่องเป็น US computer braille (BRF). รุ่น V3, V4, V5 ส่วนเสริมส่งขนาดหน้า " +
+                       "พิมพ์สองหน้า และจำนวนชุดไปให้เครื่องเอง; รุ่น V2 และ Blue-Bar ต้องตั้งขนาดหน้าที่แผงควบคุมของเครื่อง",
             };
             t.Controls.Add(hint, 0, t.RowCount); t.SetColumnSpan(hint, 2); t.RowCount++;
 
@@ -95,7 +107,22 @@ namespace ThaiBraille.WordAddin.UI
                 PageNumbers = AddinSettings.PageNumberModes[_pageNumbers.SelectedIndex],
                 SpaceWords = _space.Checked, ReviewMarks = _marks.Checked, Interline = _interline.Checked,
                 Embosser = _embosser.Text.Trim(), Copies = (int)_copies.Value, ServerPath = File.Exists(path) ? path : "",
+                EmbosserId = SelectedModel.Id, EmbosserPaper = _embPaper.SelectedItem is EmbosserPaper ep ? ep.Id : "",
+                Duplex = _duplex.Checked && SelectedModel.Duplex,
             };
+        }
+
+        private EmbosserModel SelectedModel { get { return _model.SelectedItem as EmbosserModel ?? Embossers.All[0]; } }
+
+        private void FillPapers(string selectId)
+        {
+            var m = SelectedModel;
+            _embPaper.Items.Clear();
+            _embPaper.Items.AddRange(m.Papers);
+            _embPaper.SelectedItem = Embossers.FindPaper(m, selectId);
+            _duplex.Enabled = m.Duplex;
+            _width.Maximum = Math.Min(200, m.MaxCells);
+            _lines.Maximum = Math.Min(200, m.MaxLines);
         }
 
         private static ComboBox Combo(string[] items)

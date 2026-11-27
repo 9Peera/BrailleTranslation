@@ -6,14 +6,16 @@
 
 ## ติดตั้ง
 
-1. ปิด Word
-2. แตกไฟล์ `thaibraille-studio-word` แล้วดับเบิลคลิก `install-word-addin.cmd`
+1. ปิด Word (และ Notepad++)
+2. แตกไฟล์ `thaibraille-studio-windows` แล้วดับเบิลคลิก `install.cmd`
    - ติดตั้งเฉพาะผู้ใช้ปัจจุบัน ลงที่ `%LOCALAPPDATA%\ThaiBrailleStudio` ไม่ต้องใช้สิทธิ์ผู้ดูแลระบบ
-   - ติดตั้งให้ทุกคนในเครื่อง (ห้องคอมพิวเตอร์ โรงเรียน): เปิด PowerShell แบบ Run as administrator แล้วเรียก
-     `powershell -ExecutionPolicy Bypass -File install-word-addin.ps1 -AllUsers`
+   - ติดตั้งส่วนเสริม Word, โปรแกรม Thai Braille Studio (สำหรับ Notepad/ไฟล์ข้อความ) และปลั๊กอิน Notepad++ ในครั้งเดียว
+     (ดู `notepad.md`)
+   - ติดตั้งให้ทุกคนในเครื่อง (ห้องคอมพิวเตอร์ โรงเรียน) และติดตั้งปลั๊กอินลงใน Notepad++ ที่อยู่ใน Program Files:
+     เปิด PowerShell แบบ Run as administrator แล้วเรียก `powershell -ExecutionPolicy Bypass -File install.ps1 -AllUsers`
 3. เปิด Word จะมีแท็บ **อักษรเบรลล์** (กด Alt แล้ว B, L)
 
-ถอนการติดตั้ง: `install-word-addin.cmd -Uninstall` (หรือ `-AllUsers -Uninstall`)
+ถอนการติดตั้ง: `install.cmd -Uninstall` (หรือ `install.ps1 -AllUsers -Uninstall`)
 คำแก้ของผู้ใช้และตัวแปลจะยังอยู่
 
 ถ้าแท็บไม่ขึ้น: ไปที่ ไฟล์ → ตัวเลือก → Add-ins → จัดการ "COM Add-ins" → ไป แล้วเลือก Thai Braille Studio
@@ -48,16 +50,31 @@
   - **ครั้งนี้เท่านั้น:** ใช้จนกว่าจะปิด Word
   - **เอกสารนี้:** เก็บไว้ในไฟล์ .docx ติดไปกับเอกสาร
   - **ผู้ใช้:** ใช้กับทุกเอกสาร เก็บในฐานข้อมูลคำแก้ ใช้ร่วมกับส่วนเสริม NVDA
-  - **องค์กร:** รอผู้ดูแลอนุมัติ (`tbs rules approve`)
+  - **องค์กร:** ใช้ได้ทันที ไม่ต้องรออนุมัติ กับทุกคนที่ใช้ฐานข้อมูลคำแก้ชุดเดียวกัน ปิดใช้ภายหลังได้ด้วย `tbs rules disable <id>`
 
-## เครื่องพิมพ์ Index (Everest-D, Basic-D, 4X4 PRO, FanFold-D)
+## เครื่องพิมพ์ Index ทุกรุ่น
 
 1. ติดตั้งไดรเวอร์ของ Index หรือสร้างคิวพิมพ์ **Generic / Text Only** บนพอร์ต USB/เครือข่ายของเครื่อง
-2. ที่เครื่อง Index ตั้งตารางอักษรเบรลล์เป็น US computer braille (BRF) และกำหนดขนาดหน้า (ช่องต่อบรรทัด บรรทัดต่อหน้า) ให้ตรงกับที่ตั้งในส่วนเสริม
-3. ในส่วนเสริม → ตั้งค่า → เลือกคิวพิมพ์นั้นในช่อง "เครื่องพิมพ์อักษรเบรลล์"
+   แล้วตั้งตารางอักษรเบรลล์ที่เครื่องเป็น US computer braille (BRF)
+2. ตั้งค่า → เลือก **เครื่องพิมพ์อักษรเบรลล์** (คิวพิมพ์), **รุ่นเครื่อง** และ **กระดาษของเครื่อง**
+   จะได้จำนวนช่องและบรรทัดตามกระดาษนั้นให้อัตโนมัติ (ตั้ง "ช่องต่อบรรทัด/บรรทัดต่อหน้า" เป็น 0)
+3. เลือก **พิมพ์สองหน้า** ได้ในรุ่นที่ทำได้
 
-ส่วนเสริมส่งข้อมูลแบบ RAW (ไม่ผ่านการจัดหน้าของ Windows) หนึ่งหน้าต่อหนึ่งตัวแบ่งหน้า (form feed)
-ก่อนพิมพ์จะแจ้งจำนวนหน้า และจำนวนคำที่ยังควรตรวจ
+| รุ่น | ส่วนเสริมส่งให้เครื่องเอง | ช่องสูงสุด |
+|---|---|---|
+| Basic-D V5/V4, FanFold-D V5 | ขนาดหน้า (ช่อง × บรรทัด), สองหน้า, จำนวนชุด | 49 |
+| Everest-D V5/V4, BrailleBox V5/V4 | ขนาดหน้า, สองหน้า, จำนวนชุด | 48 |
+| Basic-D V3, Basic-S V3, Everest-D V3, 4X4 PRO V3, 4Waves PRO | สองหน้า, จำนวนชุด, ขอบ (ขนาดกระดาษตั้งที่เครื่อง) | 42 |
+| Basic-D V2, Basic-S V2, Everest-D V2, 4X4 PRO V2, Basic (Blue-Bar) | ไม่ส่งคำสั่ง (ตั้งขนาดหน้าที่แผงควบคุม) — ส่งหลายชุดโดยส่งงานซ้ำ | 42 |
+| เครื่องอื่น | BRF อย่างเดียว | — |
+
+- **กระดาษ:**
+  - แบบต่อเนื่อง (Basic/FanFold): 11.5 × 11, 11.5 × 12, 8.5 × 11, 8.5 × 12 นิ้ว และ A4
+  - แบบแผ่น (Everest): A4, A4 แนวนอน, Letter, 11.5 × 11, A3, A5
+  - BrailleBox: 11.5 × 11, A4 แนวนอน, A3
+  - 4X4 PRO: A4, Letter
+- ถ้าบรรทัดยาวเกินที่เครื่องรับได้ ส่วนเสริมจะแจ้งก่อนพิมพ์ ไม่ส่งงานที่พิมพ์ผิดรูป
+- ก่อนพิมพ์จะแจ้งจำนวนหน้า ขนาด และคำที่ยังควรตรวจ
 
 ## ค่าเริ่มต้น
 
@@ -75,6 +92,6 @@
   - build บน Windows ด้วย `dotnet build src/WordAddin/ThaiBraille.WordAddin.csproj -c Release`
   - `Logic/` ไม่มีชนิดข้อมูลของ Office หรือ WinForms จึงทดสอบใน `tests/BrailleCore.Tests` ได้ทุก OS
 - เรียก Word แบบ late-bound (`dynamic`) และประกาศ `IDTExtensibility2`/`IRibbonExtensibility` เองในโค้ด จึงไม่ผูกกับรุ่นของ Office
-- `install-word-addin.ps1 -Test` สร้าง add-in ผ่าน COM แบบเดียวกับที่ Word ทำ แล้วเรียก `SelfTest()`
+- `install.ps1 -Test` สร้าง add-in ผ่าน COM แบบเดียวกับที่ Word ทำ แล้วเรียก `SelfTest()`
   - ตรวจ ribbon callback, การตั้งค่า, การจับคู่ตำแหน่งข้อความ, การแปลผ่าน `tbs serve` และไฟล์ RTF สำหรับพิมพ์
   - ใน CI ใช้กับ `-AllUsers` เพราะ Windows ไม่อ่านการลงทะเบียน COM รายผู้ใช้ในโปรเซสที่ยกระดับสิทธิ์

@@ -180,7 +180,7 @@ static class Cli
                 rule = rule with
                 {
                     Scope = scope,
-                    Status = scope == RuleScope.Organization ? RuleStatus.PendingApproval : RuleStatus.Active,
+                    Status = RuleStatus.Active,
                     CreatedBy = Environment.UserName,
                     Note = o.Get("--note"),
                 };

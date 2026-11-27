@@ -48,43 +48,76 @@ jobs:
           python nvda-addon/build_addon.py --out dist --core dist/tbs
       - name: Build Word add-in (.NET Framework 4.8 COM add-in, Word 2016 - Microsoft 365)
         run: dotnet build src/WordAddin/ThaiBraille.WordAddin.csproj -c Release -o dist/word-build
-      - name: Package Word add-in
+      - name: Build Thai Braille Studio app (Notepad, text files, Notepad++ dialogs)
+        run: dotnet build src/Studio/ThaiBrailleStudio.csproj -c Release -o dist/studio-build
+      - name: Build Notepad++ plugin (x64 and x86)
         shell: pwsh
         run: |
-          $pkg = "dist/ThaiBrailleStudio-Word"
-          New-Item -ItemType Directory -Force "$pkg/word", "$pkg/core" | Out-Null
+          cmake -S src/NppPlugin -B build/npp-x64 -A x64
+          cmake --build build/npp-x64 --config Release
+          cmake -S src/NppPlugin -B build/npp-x86 -A Win32
+          cmake --build build/npp-x86 --config Release
+      - name: Package for Windows
+        shell: pwsh
+        run: |
+          $pkg = "dist/ThaiBrailleStudio-Windows"
+          New-Item -ItemType Directory -Force "$pkg/word", "$pkg/core", "$pkg/studio", "$pkg/npp/x64", "$pkg/npp/x86", "$pkg/docs" | Out-Null
           Copy-Item dist/word-build/ThaiBraille.WordAddin.dll "$pkg/word/"
+          Copy-Item dist/studio-build/ThaiBrailleStudio.exe, dist/studio-build/ThaiBrailleStudio.exe.config "$pkg/studio/" -ErrorAction SilentlyContinue
+          if (-not (Test-Path "$pkg/studio/ThaiBrailleStudio.exe")) { throw "studio exe missing" }
           Copy-Item dist/tbs/* "$pkg/core" -Recurse
-          Copy-Item scripts/install-word-addin.ps1, scripts/install-word-addin.cmd "$pkg/"
-      - name: Word add-in per-user install and uninstall (registry)
+          Copy-Item build/npp-x64/Release/ThaiBrailleStudio.dll "$pkg/npp/x64/"
+          Copy-Item build/npp-x86/Release/ThaiBrailleStudio.dll "$pkg/npp/x86/"
+          Copy-Item scripts/install.ps1, scripts/install.cmd "$pkg/"
+          Copy-Item docs/word-addin.md, docs/notepad.md "$pkg/docs/"
+      - name: Notepad++ plugin exports (64-bit and 32-bit)
         shell: pwsh
         run: |
-          $ps = "dist/ThaiBrailleStudio-Word/install-word-addin.ps1"
+          ./scripts/ci/npp-probe.ps1 dist/ThaiBrailleStudio-Windows/npp/x64/ThaiBrailleStudio.dll
+          & "$env:WINDIR\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File scripts/ci/npp-probe.ps1 dist/ThaiBrailleStudio-Windows/npp/x86/ThaiBrailleStudio.dll
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Per-user install, self tests, uninstall
+        shell: pwsh
+        run: |
+          $ps = "dist/ThaiBrailleStudio-Windows/install.ps1"
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ps
           if ($LASTEXITCODE) { exit 1 }
           $ip = Get-ItemProperty "HKCU:\Software\Classes\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}\InprocServer32"
           if (-not (Test-Path ($ip.CodeBase -replace '^file:///', ''))) { throw "CodeBase missing: $($ip.CodeBase)" }
           if ((Get-ItemProperty "HKCU:\Software\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin").LoadBehavior -ne 3) { throw "LoadBehavior" }
-          # The CI runner is elevated, and Windows ignores per-user COM classes in elevated processes, so load the
+          $studio = (Get-ItemProperty "HKCU:\Software\ThaiBrailleStudio").StudioPath
+          if (-not (Test-Path $studio)) { throw "StudioPath" }
+          if (-not (Test-Path ([Environment]::GetFolderPath("SendTo") + "\*Thai Braille Studio*.lnk"))) { throw "Send to shortcut" }
+          # The CI runner is elevated and Windows ignores per-user COM classes in elevated processes, so load the
           # installed add-in directly here; COM activation is tested with -AllUsers below.
           powershell.exe -NoProfile -Command "`$ErrorActionPreference='Stop'; `$a=[Reflection.Assembly]::LoadFrom('$env:LOCALAPPDATA\ThaiBrailleStudio\word\ThaiBraille.WordAddin.dll'); [Activator]::CreateInstance(`$a.GetType('ThaiBraille.WordAddin.Connect')).SelfTest()"
           if ($LASTEXITCODE) { exit 1 }
+          $r = "$env:TEMP\studio-selftest.txt"
+          $p = Start-Process $studio -ArgumentList @("--mode", "selftest", "--result", "`"$r`"") -Wait -PassThru
+          Get-Content $r -Encoding UTF8
+          if ($p.ExitCode -ne 0) { throw "studio self test" }
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ps -Uninstall
           foreach ($k in "HKCU:\Software\Classes\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}", "HKCU:\Software\Classes\Wow6432Node\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}", "HKCU:\Software\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin") {
             if (Test-Path $k) { throw "still registered: $k" }
           }
-      - name: Word add-in all-users install, COM activation (64-bit and 32-bit), uninstall
+          if ((Get-ItemProperty "HKCU:\Software\ThaiBrailleStudio" -ErrorAction SilentlyContinue).StudioPath) { throw "StudioPath left behind" }
+      - name: Install Notepad++ (to test plugin installation)
+        run: choco install notepadplusplus -y --no-progress
+      - name: All-users install with Notepad++, COM activation (64-bit and 32-bit), uninstall
         shell: pwsh
         run: |
-          $ps = "dist/ThaiBrailleStudio-Word/install-word-addin.ps1"
+          $ps = "dist/ThaiBrailleStudio-Windows/install.ps1"
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ps -AllUsers -Test
           if ($LASTEXITCODE) { exit 1 }
           & "$env:WINDIR\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "`$ErrorActionPreference='Stop'; try { (New-Object -ComObject ThaiBrailleStudio.WordAddin).SelfTest() } catch { Write-Error `$_; exit 1 }"
           if ($LASTEXITCODE) { exit 1 }
+          $plugin = "$env:ProgramFiles\Notepad++\plugins\ThaiBrailleStudio\ThaiBrailleStudio.dll"
+          if (-not (Test-Path $plugin)) { throw "Notepad++ plugin not installed" }
+          ./scripts/ci/npp-probe.ps1 $plugin
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ps -AllUsers -Uninstall
           if ($LASTEXITCODE) { exit 1 }
-          foreach ($k in "HKLM:\Software\Classes\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}", "HKLM:\Software\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin", "HKLM:\Software\WOW6432Node\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin") {
-            if (Test-Path $k) { throw "still registered: $k" }
+          foreach ($k in "HKLM:\Software\Classes\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}", "HKLM:\Software\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin", "HKLM:\Software\WOW6432Node\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin", $plugin) {
+            if (Test-Path $k) { throw "still installed: $k" }
           }
       - uses: actions/upload-artifact@v4
         with:
@@ -95,8 +128,8 @@ jobs:
             dist/*.brf
       - uses: actions/upload-artifact@v4
         with:
-          name: thaibraille-studio-word
-          path: dist/ThaiBrailleStudio-Word
+          name: thaibraille-studio-windows
+          path: dist/ThaiBrailleStudio-Windows
 
   linux:
     name: Linux (liblouis 3.39.0 built from source, UCS-4 like Windows)

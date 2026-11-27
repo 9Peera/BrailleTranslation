@@ -120,8 +120,8 @@ msgstr "เฉพาะครั้งนี้"
 msgid "for all my documents"
 msgstr "ทุกเอกสารของฉัน"
 
-msgid "for the organisation (needs approval)"
-msgstr "ทั้งองค์กร (รออนุมัติ)"
+msgid "for the whole organisation"
+msgstr "ทั้งองค์กร"
 
 msgid "Enter one word to correct"
 msgstr "ใส่คำที่จะแก้ 1 คำ"

@@ -18,7 +18,7 @@
 | `info` | – | `protocol`, `version`, `liblouis`, `widechar`, `tables`, `words`, `userRules` |
 | `segment` | `text`, `profile?`, `docRules?`, `useUserRules?` | `segments[]` (`start`, `length`, `text`, `kind`, `flags`, `ruleId`, `replacement`), `joined` |
 | `translate` | `text`, `profile?`, `styles?`, `docRules?`, `useUserRules?`, `outputs?` (`unicode`/`brf`/`pef`), `title?`, `recordUses?` | `pages[]` → `lines[]` (`cells`, `spans[]`: `cell`, `cells`, `start`, `length`, `flags`, `ruleId`; `pageNumber`), `review[]`, `appliedRuleIds`, `stats`, `unicode`/`brf`/`pef` |
-| `rules.add` | `word` + (`dots` \| `cells` \| `text`), `table?`, `scope?` (`User`/`Organization`), `note?`, `by?` | กฎที่บันทึก (Organization = รออนุมัติ) |
+| `rules.add` | `word` + (`dots` \| `cells` \| `text`), `table?`, `scope?` (`User`/`Organization`), `note?`, `by?` | กฎที่บันทึก (ใช้ได้ทันทีทุกขอบเขต) |
 | `rules.list` | `includeDisabled?` | กฎทั้งหมด |
 | `rules.disable` / `rules.approve` | `id` | กฎหลังเปลี่ยนสถานะ |
 | `rules.check` | `table?` | กฎเบรลล์แต่ละข้อ พร้อม `redundant` เมื่อตารางให้ผลเดียวกันแล้ว |

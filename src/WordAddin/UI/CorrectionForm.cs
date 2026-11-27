@@ -23,7 +23,7 @@ namespace ThaiBraille.WordAddin.UI
         private int _chord;
 
         private static readonly string[] Scopes = { "Once", "Document", "User", "Organization" };
-        private static readonly string[] ScopeNames = { "ครั้งนี้เท่านั้น", "เอกสารนี้ (เก็บไว้ในไฟล์ Word)", "ผู้ใช้ (ทุกเอกสาร)", "องค์กร (รอผู้ดูแลอนุมัติ)" };
+        private static readonly string[] ScopeNames = { "ครั้งนี้เท่านั้น", "เอกสารนี้ (เก็บไว้ในไฟล์ Word)", "ผู้ใช้ (ทุกเอกสาร)", "องค์กร (ทุกคนที่ใช้ฐานคำแก้เดียวกัน)" };
 
         public string Word { get { return _word.Text.Trim(); } }
         public bool IsBraille { get { return _braille.Checked; } }

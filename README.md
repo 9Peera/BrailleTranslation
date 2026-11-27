@@ -15,13 +15,14 @@
 | จัดบรรทัด/หน้า: ตัดที่ช่องว่างและระหว่างคำไทยเท่านั้น คำยาวเกินบรรทัดตัดที่พยางค์ | ✓ |
 | คลังคำแก้ (SQLite): คำ→จุด (พิมพ์ 6 จุด) และ คำ→คำที่ถูก (`ถูก\|วาง`), ขอบเขต ครั้งนี้/เอกสาร/ผู้ใช้/องค์กร, ประวัติ, นำเข้า/ส่งออก | ✓ |
 | ส่งออก BRF, PEF, Unicode braille; เครื่องหมายจุด 7–8 สำหรับพรีวิว/เส้นเบรลล์ | ✓ |
-| ชุดทดสอบภาษาไทย + ชุดทดสอบอัตโนมัติ 29 รายการ + ทดสอบ Python 9 รายการ (ผ่านทั้ง liblouis แบบ 2 และ 4 ไบต์) | ✓ |
+| ชุดทดสอบภาษาไทย + ชุดทดสอบอัตโนมัติ 31 รายการ + ทดสอบ Python 9 รายการ (ผ่านทั้ง liblouis แบบ 2 และ 4 ไบต์) | ✓ |
 | **ระยะ 2:** เลขหน้าเบรลล์ (ล่าง/บนขวา), หัวเรื่อง (`#` Markdown หรือสไตล์ที่ส่งมา) จัดกึ่งกลางพร้อมบรรทัดว่าง | ✓ |
 | **ระยะ 2:** บริการ `tbs serve` (JSON-RPC 2.0 ผ่าน named pipe รายผู้ใช้ หรือ stdio) — ดู `docs/service-protocol.md` | ✓ |
 | **ระยะ 2:** ไคลเอนต์ C# (C# 7.3 / netstandard2.0 สำหรับ VSTO Word) และ Python (สำหรับส่วนเสริม NVDA) | ✓ |
 | **ระยะ 3 (ทำก่อน):** ส่วนเสริม NVDA — แปลจาก Notepad/Notepad++/Word/ทุกโปรแกรม, พรีวิวที่เส้นเบรลล์แสดงตรงทุกจุด, Enter/routing กลับไปคำต้นฉบับ, แก้คำด้วย 6 จุด, บันทึก BRF/PEF, ไทย/อังกฤษ | ✓ (ทดสอบนอก NVDA แล้ว รอทดสอบใน NVDA จริง) |
 | **ระยะ 2:** ส่วนเสริม Word 2016 – Microsoft 365 (32/64 บิต): แท็บ "อักษรเบรลล์", ตัวอย่างพร้อมกลับไปคำต้นฉบับ, แก้คำด้วยจุด/หกปุ่ม/คำที่ถูกต้อง (ครั้งนี้/เอกสาร/ผู้ใช้/องค์กร), พิมพ์ออกเครื่อง Index โดยตรง, พิมพ์เครื่องพิมพ์ปกติพร้อมข้อความใต้บรรทัด, บันทึก BRF/PEF — ดู `docs/word-addin.md` | ✓ (CI ทดสอบการโหลดผ่าน COM แล้ว รอทดสอบใน Word จริง) |
-| Notepad++ plugin | ยังไม่เริ่ม |
+| **ระยะ 2:** ปลั๊กอิน Notepad++ (32/64 บิต, UTF-8/ANSI) และโปรแกรม Thai Braille Studio สำหรับ Notepad/ไฟล์ข้อความ (ส่งไปยัง, เมนูเริ่ม) — ใช้หน้าต่างตัวอย่าง คำแก้ และการพิมพ์ชุดเดียวกับ Word | ✓ (CI ทดสอบการโหลดปลั๊กอินแล้ว รอทดสอบใน Notepad++ จริง) |
+| เครื่องพิมพ์ Index ทุกรุ่น (V2–V5, Blue-Bar): ค่ากระดาษตามรุ่น, ส่งขนาดหน้า/สองหน้า/จำนวนชุดให้ V3–V5, ตรวจความยาวบรรทัดก่อนพิมพ์ | ✓ |
 
 ## เริ่มใช้งาน (Windows)
 
@@ -34,8 +35,9 @@ dist\tbs\tbs.exe info
 dist\tbs\tbs.exe translate -f samples\sample-th.txt --table th-g2.ctb --paper braille-11x11.5 -o out.brf
 ```
 
-ส่วนเสริม Word: ดาวน์โหลด artifact `thaibraille-studio-word` จากแท็บ Actions แตกไฟล์ แล้วดับเบิลคลิก
-`install-word-addin.cmd` (ไม่ต้องใช้สิทธิ์ผู้ดูแลระบบ) — รายละเอียดใน `docs/word-addin.md`
+ส่วนเสริม Word, Notepad++ และโปรแกรม Thai Braille Studio (Notepad/ไฟล์ข้อความ): ดาวน์โหลด artifact
+`thaibraille-studio-windows` จากแท็บ Actions แตกไฟล์ แล้วดับเบิลคลิก `install.cmd` (ไม่ต้องใช้สิทธิ์ผู้ดูแลระบบ)
+— รายละเอียดใน `docs/word-addin.md` และ `docs/notepad.md`
 
 ส่วนเสริม NVDA: `python nvda-addon/build_addon.py --out dist --core dist\tbs` แล้วติดตั้ง `dist\thaiBrailleStudio-0.1.0.nvda-addon`
 (ต้องมี .NET 8 Runtime) หรือดาวน์โหลดไฟล์ที่ CI สร้างจากแท็บ Actions → artifact `thaibraille-studio-win-x64`
@@ -79,6 +81,9 @@ src/BrailleCore/          ไลบรารี (ไม่มี NuGet dependenc
 src/BrailleCore.Cli/      โปรแกรม tbs
 src/BrailleCore.Client/   ไคลเอนต์ C# ไฟล์เดียว (C# 7.3, ไม่มี dependency) สำหรับ Word Add-in
 src/WordAddin/            ส่วนเสริม Word (COM add-in .NET Framework 4.8, ไม่ใช้ VSTO/PIA; Logic/ ทดสอบได้ทุก OS)
+                          BrailleHost.cs + UI/ ใช้ร่วมกับ Studio; Logic/Embossers.cs = เครื่อง Index ทุกรุ่น
+src/Studio/               โปรแกรม Thai Braille Studio (Notepad, ไฟล์ข้อความ, หน้าต่างของปลั๊กอิน Notepad++)
+src/NppPlugin/            ปลั๊กอิน Notepad++ (C++, CMake, x64/x86)
 clients/python/           tbs_client.py สำหรับส่วนเสริม NVDA (Python 3.7+, stdlib เท่านั้น)
 tests/python/             ทดสอบไคลเอนต์ Python กับ tbs serve จริง
 nvda-addon/               ส่วนเสริม NVDA (build_addon.py สร้าง .nvda-addon, tests/ ทดสอบโดยไม่ต้องมี NVDA)
@@ -87,7 +92,7 @@ tests/BrailleCore.Tests/  ชุดทดสอบอัตโนมัติ (�
 data/dict/                words_th.txt, syllables_th.txt (PyThaiNLP, CC0), words_extra_th.txt (คำโดเมน)
 data/tables/              ตาราง liblouis 3.39.0 ที่ตารางไทยใช้ (16 ไฟล์, LGPL-2.1+)
 data/corpus/              ชุดทดสอบภาษาไทย
-scripts/                  fetch-liblouis.ps1, build.ps1, build.sh, collect_tables.py, install-word-addin.ps1/.cmd
+scripts/                  fetch-liblouis.ps1, build.ps1, build.sh, collect_tables.py, install.ps1/.cmd
 ```
 
 ## การตัดสินใจทางเทคนิคที่สำคัญในระยะนี้
