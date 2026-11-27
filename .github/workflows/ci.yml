@@ -115,7 +115,8 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           $plugin = "$env:ProgramFiles\Notepad++\plugins\ThaiBrailleStudio\ThaiBrailleStudio.dll"
           if (-not (Test-Path $plugin)) { throw "Notepad++ plugin not installed" }
-          ./scripts/ci/npp-probe.ps1 $plugin
+          pwsh -NoProfile -File ./scripts/ci/npp-probe.ps1 $plugin   # separate process, so the DLL is unloaded before uninstall
+          if ($LASTEXITCODE) { exit 1 }
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ps -AllUsers -Uninstall
           if ($LASTEXITCODE) { exit 1 }
           foreach ($k in "HKLM:\Software\Classes\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}", "HKLM:\Software\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin", "HKLM:\Software\WOW6432Node\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin", $plugin) {
