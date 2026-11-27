@@ -23,6 +23,8 @@ jobs:
           python-version: "3.11"
       - name: Fetch liblouis
         shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./scripts/fetch-liblouis.ps1
       - name: Build
         run: dotnet build -c Release
