@@ -56,32 +56,34 @@ jobs:
           Copy-Item dist/word-build/ThaiBraille.WordAddin.dll "$pkg/word/"
           Copy-Item dist/tbs/* "$pkg/core" -Recurse
           Copy-Item scripts/install-word-addin.ps1, scripts/install-word-addin.cmd "$pkg/"
-      - name: Word add-in diagnostics (fusion log)
-        shell: pwsh
-        continue-on-error: true
-        run: |
-          New-Item -Force "HKLM:\SOFTWARE\Microsoft\Fusion" | Out-Null
-          Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Fusion" EnableLog 1 -Type DWord
-          Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Fusion" ForceLog 1 -Type DWord
-          Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Fusion" LogFailures 1 -Type DWord
-          Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Fusion" LogPath "C:\fuslog\" -Type String
-          New-Item -ItemType Directory -Force C:\fuslog | Out-Null
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File dist/ThaiBrailleStudio-Word/install-word-addin.ps1
-          Get-ItemProperty "HKCU:\Software\Classes\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}\InprocServer32" | Format-List | Out-String -Width 300
-          powershell.exe -NoProfile -Command "try { (New-Object -ComObject ThaiBrailleStudio.WordAddin).SelfTest() } catch { `$_.Exception.ToString() }"
-          Get-ChildItem C:\fuslog -Recurse -Filter *.htm | Where-Object { $_.FullName -match 'ThaiBraille' } | ForEach-Object { $_.FullName; (Get-Content $_.FullName -Raw) -replace '<[^>]+>','' }
-          Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Fusion" EnableLog 0 -Type DWord
-          Set-ItemProperty "HKLM:\SOFTWARE\Microsoft\Fusion" ForceLog 0 -Type DWord
-      - name: Word add-in COM self test (per-user install, 64-bit and 32-bit activation, uninstall)
+      - name: Word add-in per-user install and uninstall (registry)
         shell: pwsh
         run: |
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File dist/ThaiBrailleStudio-Word/install-word-addin.ps1 -Test
+          $ps = "dist/ThaiBrailleStudio-Word/install-word-addin.ps1"
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ps
+          if ($LASTEXITCODE) { exit 1 }
+          $ip = Get-ItemProperty "HKCU:\Software\Classes\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}\InprocServer32"
+          if (-not (Test-Path ($ip.CodeBase -replace '^file:///', ''))) { throw "CodeBase missing: $($ip.CodeBase)" }
+          if ((Get-ItemProperty "HKCU:\Software\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin").LoadBehavior -ne 3) { throw "LoadBehavior" }
+          # The CI runner is elevated, and Windows ignores per-user COM classes in elevated processes, so load the
+          # installed add-in directly here; COM activation is tested with -AllUsers below.
+          powershell.exe -NoProfile -Command "`$ErrorActionPreference='Stop'; `$a=[Reflection.Assembly]::LoadFrom('$env:LOCALAPPDATA\ThaiBrailleStudio\word\ThaiBraille.WordAddin.dll'); [Activator]::CreateInstance(`$a.GetType('ThaiBraille.WordAddin.Connect')).SelfTest()"
+          if ($LASTEXITCODE) { exit 1 }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ps -Uninstall
+          foreach ($k in "HKCU:\Software\Classes\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}", "HKCU:\Software\Classes\Wow6432Node\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}", "HKCU:\Software\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin") {
+            if (Test-Path $k) { throw "still registered: $k" }
+          }
+      - name: Word add-in all-users install, COM activation (64-bit and 32-bit), uninstall
+        shell: pwsh
+        run: |
+          $ps = "dist/ThaiBrailleStudio-Word/install-word-addin.ps1"
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ps -AllUsers -Test
           if ($LASTEXITCODE) { exit 1 }
           & "$env:WINDIR\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "`$ErrorActionPreference='Stop'; try { (New-Object -ComObject ThaiBrailleStudio.WordAddin).SelfTest() } catch { Write-Error `$_; exit 1 }"
           if ($LASTEXITCODE) { exit 1 }
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File dist/ThaiBrailleStudio-Word/install-word-addin.ps1 -Uninstall
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ps -AllUsers -Uninstall
           if ($LASTEXITCODE) { exit 1 }
-          foreach ($k in "HKCU:\Software\Classes\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}", "HKCU:\Software\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin") {
+          foreach ($k in "HKLM:\Software\Classes\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}", "HKLM:\Software\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin", "HKLM:\Software\WOW6432Node\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin") {
             if (Test-Path $k) { throw "still registered: $k" }
           }
       - uses: actions/upload-artifact@v4

@@ -5,16 +5,20 @@
 .DESCRIPTION
   Copies the add-in and the braille translator (tbs) to %LOCALAPPDATA%\ThaiBrailleStudio and registers the COM
   add-in under HKCU for both 64-bit and 32-bit Office (Word 2016, 2019, 2021, 2024, Microsoft 365).
+  With -AllUsers (run as administrator) it installs to %ProgramFiles%\ThaiBrailleStudio and registers under HKLM,
+  for every user of the computer (labs, schools).
   Close Word before installing or removing.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File install-word-addin.ps1
   powershell -ExecutionPolicy Bypass -File install-word-addin.ps1 -Uninstall
+  powershell -ExecutionPolicy Bypass -File install-word-addin.ps1 -AllUsers     (as administrator)
 #>
 param(
     [string]$Source = (Join-Path $PSScriptRoot "word"),   # folder with ThaiBraille.WordAddin.dll
     [string]$Core = (Join-Path $PSScriptRoot "core"),     # folder with tbs.exe, data\ and liblouis.dll
-    [string]$Target = (Join-Path $env:LOCALAPPDATA "ThaiBrailleStudio"),
+    [string]$Target = "",
+    [switch]$AllUsers,
     [switch]$Uninstall,
     [switch]$Test
 )
@@ -23,8 +27,19 @@ $ErrorActionPreference = "Stop"
 $ProgId = "ThaiBrailleStudio.WordAddin"
 $Clsid = "{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}"
 $ClassName = "ThaiBraille.WordAddin.Connect"
-$ClassRoots = @("HKCU:\Software\Classes", "HKCU:\Software\Classes\Wow6432Node")   # 64-bit and 32-bit Office
-$OfficeKey = "HKCU:\Software\Microsoft\Office\Word\Addins\$ProgId"
+if ($AllUsers) {
+    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if (-not $isAdmin) { throw "-AllUsers ต้องเรียกใช้ในฐานะผู้ดูแลระบบ (Run as administrator)" }
+    $Hive = "HKLM:"
+    if (-not $Target) { $Target = Join-Path $env:ProgramFiles "ThaiBrailleStudio" }
+    $OfficeKeys = @("HKLM:\Software\Microsoft\Office\Word\Addins\$ProgId", "HKLM:\Software\WOW6432Node\Microsoft\Office\Word\Addins\$ProgId")
+} else {
+    # Per-user COM registrations are used by Word running normally; Windows ignores them in elevated processes.
+    $Hive = "HKCU:"
+    if (-not $Target) { $Target = Join-Path $env:LOCALAPPDATA "ThaiBrailleStudio" }
+    $OfficeKeys = @("HKCU:\Software\Microsoft\Office\Word\Addins\$ProgId")
+}
+$ClassRoots = @("$Hive\Software\Classes", "$Hive\Software\Classes\Wow6432Node")   # 64-bit and 32-bit Office
 
 function Remove-Registration {
     foreach ($root in $ClassRoots) {
@@ -32,7 +47,7 @@ function Remove-Registration {
             if (Test-Path $k) { Remove-Item $k -Recurse -Force }
         }
     }
-    if (Test-Path $OfficeKey) { Remove-Item $OfficeKey -Recurse -Force }
+    foreach ($k in $OfficeKeys) { if (Test-Path $k) { Remove-Item $k -Recurse -Force } }
 }
 
 if (Get-Process WINWORD -ErrorAction SilentlyContinue) {
@@ -82,10 +97,12 @@ foreach ($root in $ClassRoots) {
     New-Item -Path "$root\$ProgId" -Force -Value $ClassName | Out-Null
     New-Item -Path "$root\$ProgId\CLSID" -Force -Value $Clsid | Out-Null
 }
-New-Item -Path $OfficeKey -Force | Out-Null
-New-ItemProperty -Path $OfficeKey -Name FriendlyName -Value "Thai Braille Studio" -Force | Out-Null
-New-ItemProperty -Path $OfficeKey -Name Description -Value "แปล แก้ไข และพิมพ์อักษรเบรลล์ไทย (liblouis)" -Force | Out-Null
-New-ItemProperty -Path $OfficeKey -Name LoadBehavior -Value 3 -PropertyType DWord -Force | Out-Null
+foreach ($OfficeKey in $OfficeKeys) {
+    New-Item -Path $OfficeKey -Force | Out-Null
+    New-ItemProperty -Path $OfficeKey -Name FriendlyName -Value "Thai Braille Studio" -Force | Out-Null
+    New-ItemProperty -Path $OfficeKey -Name Description -Value "แปล แก้ไข และพิมพ์อักษรเบรลล์ไทย (liblouis)" -Force | Out-Null
+    New-ItemProperty -Path $OfficeKey -Name LoadBehavior -Value 3 -PropertyType DWord -Force | Out-Null
+}
 
 Write-Host "ติดตั้ง Thai Braille Studio สำหรับ Word รุ่น $version แล้ว — เปิด Word แล้วดูแท็บ 'อักษรเบรลล์' (Alt, B, L)"
 
