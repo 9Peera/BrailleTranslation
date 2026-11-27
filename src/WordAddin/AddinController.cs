@@ -66,14 +66,6 @@ namespace ThaiBraille.WordAddin
         public void GoTo(SourceSnapshot snap, int start, int length)
         {
             if (start < 0) return;
-            dynamic r = snap.Document.Range(snap.BaseStart + start, snap.BaseStart + start + Math.Max(0, length));
-            r.Select();
-            try { snap.Document.Activate(); } catch { }
-        }
-
-        public void GoTo(SourceSnapshot snap, int start, int length)
-        {
-            if (start < 0) return;
             dynamic doc = snap.Document;
             dynamic r = doc.Range(snap.BaseStart + start, snap.BaseStart + start + Math.Max(0, length));
             r.Select();
