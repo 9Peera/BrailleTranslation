@@ -18,6 +18,9 @@ import time
 import types
 import zipfile
 
+if hasattr(sys.stdout, "reconfigure"):
+	sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows consoles default to cp1252
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 REPO = os.path.dirname(ROOT)

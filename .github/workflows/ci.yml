@@ -13,6 +13,8 @@ jobs:
   windows:
     name: Windows x64 (official liblouis-w64, system ICU + SQLite)
     runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4

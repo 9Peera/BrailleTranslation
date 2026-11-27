@@ -1,6 +1,9 @@
 """End-to-end test of clients/python/tbs_client.py against a real `tbs serve` process.
 Usage: python test_client.py <path-to-tbs-executable>"""
 import os, sys, tempfile, uuid
+
+if hasattr(sys.stdout, "reconfigure"):
+	sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows consoles default to cp1252
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "clients", "python"))
 from tbs_client import BrailleCoreClient, BrailleCoreError, dots_to_speech, chord_to_cell
 
