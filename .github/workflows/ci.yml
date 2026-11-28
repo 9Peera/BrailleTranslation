@@ -160,7 +160,9 @@ jobs:
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 scripts/ocr_watch.py --write
+        run: |
+          python3 scripts/ocr_watch.py --write
+          echo "----- engines.json -----"; cat data/ocr/engines.json; echo "----- end -----"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
