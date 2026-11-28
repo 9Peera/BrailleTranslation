@@ -3,8 +3,16 @@
   "checked": "2026-11-28",
   "notes": "Kept current by .github/workflows/ocr-watch.yml (scripts/ocr_watch.py); apps download it from the main branch and fall back to this copy.",
   "tesseract": {
-    "release": null,
-    "windows": null,
+    "release": {
+      "version": "5.5.5",
+      "tag": "5.5.5",
+      "url": "https://github.com/tesseract-ocr/tesseract/releases/tag/5.5.5"
+    },
+    "windows": {
+      "version": "5.4.0",
+      "tag": "v5.4.0.20240606",
+      "url": "https://github.com/UB-Mannheim/tesseract/releases/download/v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe"
+    },
     "tessdata": {
       "repo": "tesseract-ocr/tessdata_best",
       "branch": "main",
@@ -38,9 +46,22 @@
       ],
       "ollama": [],
       "huggingface": [
-        "typhoon-ai/typhoon-ocr1.5-2b",
+        "typhoon-ai/typhoon-ocr2-2b",
+        "typhoon-ai/typhoon-ocr2-2b-eagle3",
+        "typhoon-ai/typhoon-ocr2-2b-MLX-bf16",
+        "typhoon-ai/typhoon-ocr2-2b-MLX-8bit",
+        "typhoon-ai/typhoon-ocr2-2b-MLX-4bit",
+        "typhoon-ai/typhoon-ocr2-2b-GGUF",
+        "typhoon-ai/typhoon-ocr2-0.8b",
+        "typhoon-ai/typhoon-ocr2-0.8b-eagle3",
+        "typhoon-ai/typhoon-ocr2-0.8b-MLX-bf16",
+        "typhoon-ai/typhoon-ocr2-0.8b-MLX-8bit",
+        "typhoon-ai/typhoon-ocr2-0.8b-MLX-4bit",
+        "typhoon-ai/typhoon-ocr2-0.8b-GGUF",
         "typhoon-ai/typhoon-ocr-7b",
-        "typhoon-ai/typhoon-ocr-3b"
+        "typhoon-ai/typhoon-ocr-3b",
+        "typhoon-ai/typhoon-ocr1.5-2b",
+        "typhoon-ai/typhoon-ocr1.5-3b-qat"
       ]
     }
   }
