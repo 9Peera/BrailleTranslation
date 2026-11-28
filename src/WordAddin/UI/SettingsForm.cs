@@ -24,6 +24,12 @@ namespace ThaiBraille.WordAddin.UI
         private readonly CheckBox _duplex = new CheckBox { Text = "พิมพ์สองหน้า (interpoint) (&D)", AutoSize = true };
         private readonly NumericUpDown _copies = Num(1, 99);
         private readonly TextBox _server = new TextBox { Width = 280 };
+        private readonly ComboBox _ocr = Combo(AddinSettings.OcrEngineNames);
+        private readonly TextBox _ocrUrl = new TextBox { Width = 360 };
+        private readonly TextBox _ocrModel = new TextBox { Width = 200 };
+        private readonly TextBox _ocrKey = new TextBox { Width = 360, UseSystemPasswordChar = true };
+        private readonly TextBox _tesseract = new TextBox { Width = 360 };
+        private bool _keyChanged;
 
         public AddinSettings Result { get; private set; }
 
@@ -49,6 +55,13 @@ namespace ThaiBraille.WordAddin.UI
             _model.SelectedIndexChanged += (o, e) => FillPapers(null);
             _copies.Value = Math.Max(1, s.Copies);
             _server.Text = s.ServerPath ?? "";
+            _ocr.SelectedIndex = Math.Max(0, Array.IndexOf(AddinSettings.OcrEngines, s.OcrEngine));
+            _ocrUrl.Text = s.OcrUrl ?? ""; _ocrModel.Text = s.OcrModel ?? ""; _tesseract.Text = s.TesseractPath ?? "";
+            _ocrKey.Text = SettingsStore.LoadOcrKey().Length > 0 ? "********" : "";
+            _ocrKey.TextChanged += (o, e) => _keyChanged = true;
+            _ocrUrl.AccessibleName = "ที่อยู่เซิร์ฟเวอร์ Typhoon OCR (เว้นว่าง = api.opentyphoon.ai)";
+            _ocrKey.AccessibleName = "API key ของ opentyphoon.ai";
+            _tesseract.AccessibleName = "ตำแหน่ง tesseract.exe (เว้นว่าง = หาอัตโนมัติ)";
 
             var t = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Fill };
             Row(t, "ตารางอักษรเบรลล์ (&G)", _table);
@@ -76,6 +89,20 @@ namespace ThaiBraille.WordAddin.UI
             _server.AccessibleName = "ตำแหน่งตัวแปล tbs.exe (เว้นว่าง = หาอัตโนมัติ)";
             Row(t, "ตัวแปล tbs.exe (ว่าง = อัตโนมัติ) (&S)", sp);
 
+            Row(t, "OCR สำหรับ PDF สแกนและภาพ (&R)", _ocr);
+            Row(t, "Typhoon: เซิร์ฟเวอร์ (ว่าง = opentyphoon.ai)", _ocrUrl);
+            Row(t, "Typhoon: โมเดล (ว่าง = typhoon-ocr)", _ocrModel);
+            Row(t, "Typhoon: API key (&K)", _ocrKey);
+            Row(t, "Tesseract: tesseract.exe (ว่าง = อัตโนมัติ)", _tesseract);
+            var ocrHint = new Label
+            {
+                AutoSize = true, MaximumSize = new Size(620, 0), ForeColor = SystemColors.GrayText,
+                Text = "Typhoon OCR อ่านภาษาไทยได้แม่นที่สุด: ใช้ API key จาก opentyphoon.ai (ภาพหน้าเอกสารจะถูกส่งไปประมวลผลที่บริการนั้น) " +
+                       "หรือรันโมเดลเองในเครื่องของโรงเรียนด้วย vLLM/Ollama แล้วใส่ที่อยู่เซิร์ฟเวอร์ (ไม่มีข้อมูลออกนอกเครื่อง). " +
+                       "Tesseract ทำงานออฟไลน์ ติดตั้งพร้อมภาษาไทย (tha)",
+            };
+            t.Controls.Add(ocrHint, 0, t.RowCount); t.SetColumnSpan(ocrHint, 2); t.RowCount++;
+
             var hint = new Label
             {
                 AutoSize = true, MaximumSize = new Size(620, 0), ForeColor = SystemColors.GrayText,
@@ -87,7 +114,12 @@ namespace ThaiBraille.WordAddin.UI
 
             var ok = new Button { Text = "ตกลง", AutoSize = true };
             var cancel = new Button { Text = "ยกเลิก", DialogResult = DialogResult.Cancel, AutoSize = true };
-            ok.Click += (o, e) => { Result = Collect(); DialogResult = DialogResult.OK; };
+            ok.Click += (o, e) =>
+            {
+                Result = Collect();
+                if (_keyChanged) SettingsStore.SaveOcrKey(_ocrKey.Text.Trim());
+                DialogResult = DialogResult.OK;
+            };
             var bp = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill };
             bp.Controls.Add(cancel); bp.Controls.Add(ok);
             t.Controls.Add(bp, 1, t.RowCount); t.RowCount++;
@@ -109,6 +141,8 @@ namespace ThaiBraille.WordAddin.UI
                 Embosser = _embosser.Text.Trim(), Copies = (int)_copies.Value, ServerPath = File.Exists(path) ? path : "",
                 EmbosserId = SelectedModel.Id, EmbosserPaper = _embPaper.SelectedItem is EmbosserPaper ep ? ep.Id : "",
                 Duplex = _duplex.Checked && SelectedModel.Duplex,
+                OcrEngine = AddinSettings.OcrEngines[Math.Max(0, _ocr.SelectedIndex)], OcrUrl = _ocrUrl.Text.Trim(),
+                OcrModel = _ocrModel.Text.Trim(), TesseractPath = _tesseract.Text.Trim(),
             };
         }
 

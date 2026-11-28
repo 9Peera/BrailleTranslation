@@ -39,6 +39,13 @@ try:
 	check("bad width rejected", False)
 except BrailleCoreError as e:
 	check("bad width rejected", e.code == -32602)
+fixtures = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "fixtures", "import")
+imp = c.import_document(os.path.join(fixtures, "sample.docx"))
+check("import DOCX through the service", imp["format"] == "DOCX" and imp["text"].startswith("# อักษรเบรลล์ไทย"))
+r2 = c.translate(imp["text"], markdown=True, width=30)
+check("imported headings are centred", r2["pages"][0]["lines"][0]["cells"].startswith("\u2800"))
+scan = c.import_document(os.path.join(fixtures, "scan-g4.pdf"), {"engine": "none"})
+check("scanned page reported without OCR", scan["unreadPages"] == [1] and scan["warnings"])
 c.call("shutdown")
 c.close()
 print(f"{'OK' if fails == 0 else 'FAILED'}: {fails} failure(s)")

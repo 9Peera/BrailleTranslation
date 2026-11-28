@@ -50,3 +50,15 @@
 → {"jsonrpc":"2.0","id":1,"method":"translate","params":{"text":"ไปกินข้าว","profile":{"table":"th-g2.ctb","width":40}}}
 ← {"jsonrpc":"2.0","id":1,"result":{"pages":[{"number":1,"lines":[{"cells":"⠀⠀⠱⠯⠛⠃⠝⠅⠰⠲","spans":[...]}]}], ...}}
 ```
+
+## import
+
+นำเข้าเอกสารเป็นข้อความสำหรับแปล (หัวเรื่องเป็น `#` ให้แปลด้วย `profile.markdown = true`)
+
+```json
+{"jsonrpc":"2.0","id":7,"method":"import","params":{"path":"C:\\เอกสาร\\หนังสือ.pdf",
+  "ocr":{"engine":"auto","url":"","model":"","apiKey":"","tesseract":"","langs":"tha+eng","force":false}}}
+```
+
+ผลลัพธ์: `{title, format, text, pageCount, warnings[], ocrPages[], unreadPages[]}`
+รองรับ TXT, MD, HTML, EPUB, DAISY 2.02/3 (โฟลเดอร์, ncc.html, .opf, zip), DTBook, DOCX, PDF และภาพ (OCR)

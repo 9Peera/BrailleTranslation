@@ -90,6 +90,7 @@ public sealed class CoreService : IDisposable
             {
                 "info" => Info(),
                 "segment" => Segment(p),
+                "import" => Import(p),
                 "translate" => Translate(p),
                 "rules.add" => RulesAdd(p),
                 "rules.list" => RulesList(p),
@@ -138,6 +139,31 @@ public sealed class CoreService : IDisposable
         ["words"] = _segmenter.Words.Count,
         ["userRules"] = _userRules?.Path,
     };
+
+    /// <summary>
+    /// import {path, ocr?:{engine:"none|auto|typhoon|tesseract", url, model, apiKey, tesseract, langs, force}}
+    /// → {title, format, text, warnings[], ocrPages[], unreadPages[], pageCount}. text is translator input with
+    /// Markdown headings (translate it with profile.markdown = true).
+    /// </summary>
+    private JsonNode Import(JsonObject p)
+    {
+        var path = Str(p, "path");
+        if (!File.Exists(path) && !Directory.Exists(path)) throw new ArgumentException("ไม่พบไฟล์: " + path);
+        var o = p["ocr"] as JsonObject;
+        string? S(string k) => o?[k]?.GetValue<string>();
+        var engine = ThaiBraille.Core.Import.Ocr.OcrFactory.Create(S("engine") ?? "none", S("url"), S("model"), S("apiKey"), S("tesseract"), S("langs"));
+        var doc = ThaiBraille.Core.Import.DocumentImporter.Import(path, new ThaiBraille.Core.Import.ImportOptions
+        {
+            Ocr = engine, ForceOcr = o?["force"]?.GetValue<bool>() ?? false,
+        });
+        return new JsonObject
+        {
+            ["title"] = doc.Title, ["format"] = doc.Format, ["text"] = doc.Text, ["pageCount"] = doc.PageCount,
+            ["warnings"] = new JsonArray(doc.Warnings.Select(w => (JsonNode)w).ToArray()),
+            ["ocrPages"] = new JsonArray(doc.OcrPages.Select(n => (JsonNode)n).ToArray()),
+            ["unreadPages"] = new JsonArray(doc.UnreadPages.Select(n => (JsonNode)n).ToArray()),
+        };
+    }
 
     private JsonNode Segment(JsonObject p)
     {

@@ -3,6 +3,8 @@ using System.Text.Json;
 using ThaiBraille.Core;
 using ThaiBraille.Core.Corrections;
 using ThaiBraille.Core.Formatting;
+using ThaiBraille.Core.Import;
+using ThaiBraille.Core.Import.Ocr;
 using ThaiBraille.Core.Native;
 using ThaiBraille.Core.Output;
 using ThaiBraille.Core.Segmentation;
@@ -25,7 +27,10 @@ static class Cli
 
           tbs info
           tbs segment  (-t "ข้อความ" | -f file.txt) [--rules-db db] [--doc-rules rules.json]
-          tbs translate (-t "ข้อความ" | -f file.txt) [-o out.brf|.pef|.txt]
+          tbs import <ไฟล์|โฟลเดอร์> [-o out.md] [--ocr auto|typhoon|tesseract|none] [--ocr-url URL] [--ocr-model M]
+                        [--force-ocr] [--langs tha+eng]   TXT, MD, HTML, EPUB, DAISY 2.02/3, DOCX, PDF, ภาพ (OCR)
+                        Typhoon OCR: API key ใน TYPHOON_API_KEY หรือ --ocr-url ของเครื่องที่รันโมเดลเอง (vLLM/Ollama)
+          tbs translate (-t "ข้อความ" | -f ไฟล์ใดก็ได้ที่ import ได้) [-o out.brf|.pef|.txt] [ตัวเลือก OCR เหมือน import]
                         [--table th-g0.utb|th-g1.utb|th-g2.ctb] [--width 40] [--lines 25] [--paper a4]
                         [--space-words] [--indent 2] [--review-marks] [--rules-db db] [--doc-rules rules.json]
                         [--page-numbers none|bottom|top] [--markdown]   (ไฟล์ .md เปิด --markdown ให้อัตโนมัติ)
@@ -49,6 +54,7 @@ static class Cli
             "info" => Info(),
             "segment" => Segment(o),
             "translate" => Translate(o),
+            "import" => Import(o),
             "rules" => Rules(o),
             "dots" => Dots(o),
             "chord" => Chord(o),
@@ -70,8 +76,38 @@ static class Cli
         return 0;
     }
 
-    static string InputText(Opts o) =>
-        o.Get("-t") ?? (o.Get("-f") is string f ? File.ReadAllText(f) : throw new ArgumentException("Give -t \"text\" or -f file."));
+    static string InputText(Opts o)
+    {
+        if (o.Get("-t") is string t) return t;
+        if (o.Get("-f") is not string f) throw new ArgumentException("Give -t \"text\" or -f file.");
+        if (!IsRichInput(f)) return File.ReadAllText(f);
+        var doc = ImportFile(f, o);
+        return doc.Text;
+    }
+
+    static bool IsRichInput(string f) => Directory.Exists(f) || (DocumentImporter.CanImport(f) && !f.EndsWith(".txt", StringComparison.OrdinalIgnoreCase));
+
+    static ImportedDocument ImportFile(string path, Opts o)
+    {
+        var ocr = OcrFactory.Create(o.Get("--ocr") ?? "auto", o.Get("--ocr-url"), o.Get("--ocr-model"), null, null, o.Get("--langs"));
+        var doc = DocumentImporter.Import(path, new ImportOptions
+        {
+            Ocr = ocr, ForceOcr = o.Has("--force-ocr"), Progress = m => Console.Error.WriteLine("   " + m),
+        });
+        Console.Error.WriteLine($"-- นำเข้า {doc.Format}: \"{doc.Title}\"" + (doc.PageCount > 0 ? $", {doc.PageCount} หน้า" : "") +
+            (doc.OcrPages.Count > 0 ? $", OCR {doc.OcrPages.Count} หน้า" : ""));
+        foreach (var w in doc.Warnings) Console.Error.WriteLine("   ! " + w);
+        return doc;
+    }
+
+    static int Import(Opts o)
+    {
+        var path = o.Positional.FirstOrDefault() ?? o.Get("-f") ?? throw new ArgumentException("tbs import <ไฟล์>");
+        var doc = ImportFile(path, o);
+        if (o.Get("-o") is string outPath) File.WriteAllText(outPath, doc.Text + "\n", new UTF8Encoding(false));
+        else Console.WriteLine(doc.Text);
+        return doc.Text.Trim().Length == 0 ? 3 : 0;
+    }
 
     static BrailleProfile Profile(Opts o)
     {
@@ -83,7 +119,7 @@ static class Cli
             ParagraphIndent = o.Int("--indent", 2),
             SpaceBetweenThaiWords = o.Has("--space-words"),
             ReviewMarks = o.Has("--review-marks"),
-            MarkdownHeadings = o.Has("--markdown") || (o.Get("-f") is string f && f.EndsWith(".md", StringComparison.OrdinalIgnoreCase)),
+            MarkdownHeadings = o.Has("--markdown") || (o.Get("-f") is string f && (f.EndsWith(".md", StringComparison.OrdinalIgnoreCase) || IsRichInput(f))),
             PageNumbers = (o.Get("--page-numbers") ?? "none").ToLowerInvariant() switch
             {
                 "none" => PageNumberPosition.None,
@@ -288,7 +324,7 @@ sealed class Opts
 {
     private readonly Dictionary<string, string?> _named = new();
     public List<string> Positional { get; } = new();
-    private static readonly HashSet<string> Flags = new() { "--space-words", "--review-marks", "--markdown", "--stdio" };
+    private static readonly HashSet<string> Flags = new() { "--space-words", "--review-marks", "--markdown", "--stdio", "--force-ocr" };
 
     public static Opts Parse(string[] a)
     {

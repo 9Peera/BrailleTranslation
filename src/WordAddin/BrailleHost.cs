@@ -20,6 +20,7 @@ namespace ThaiBraille.WordAddin
         public string Title = "";
         public string Folder = "";
         public bool WholeDocument;
+        public bool Markdown;            // imported documents: "# " headings are centred
     }
 
     public sealed class Win32Window : IWin32Window
@@ -105,7 +106,9 @@ namespace ThaiBraille.WordAddin
             {
                 List<Dictionary<string, object>> rules = LoadDocRules(snap);
                 rules.AddRange(_onceRules);
-                return WithService(c => c.Translate(snap.Text, _settings.ToProfile(), rules, new[] { "brf", "pef", "unicode" }, snap.Title));
+                var profile = _settings.ToProfile();
+                profile.Markdown = snap.Markdown;
+                return WithService(c => c.Translate(snap.Text, profile, rules, new[] { "brf", "pef", "unicode" }, snap.Title));
             }
             finally { Cursor.Current = old; Status(""); }
         }
@@ -160,6 +163,24 @@ namespace ThaiBraille.WordAddin
         {
             return (string)r["Source"] == word && (string)r["Kind"] == (braille ? "Braille" : "Text")
                 && (!braille || (string)r["Table"] == _settings.Table);
+        }
+
+        /// <summary>Imports a PDF, EPUB, DAISY, DOCX, HTML or image (OCR as set in the settings) through the service.</summary>
+        public ImportResult Import(string path)
+        {
+            var old = Cursor.Current;
+            Cursor.Current = Cursors.WaitCursor;
+            Status("กำลังนำเข้า " + Path.GetFileName(path) + "...");
+            try
+            {
+                var ocr = new OcrOptions
+                {
+                    Engine = _settings.OcrEngine, Url = _settings.OcrUrl, Model = _settings.OcrModel,
+                    ApiKey = SettingsStore.LoadOcrKey(), Tesseract = _settings.TesseractPath,
+                };
+                return WithService(c => c.Import(path, ocr));
+            }
+            finally { Cursor.Current = old; Status(""); }
         }
 
         // ---------------------------------------------------------------- output

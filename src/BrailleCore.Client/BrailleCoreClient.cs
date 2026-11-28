@@ -1,4 +1,4 @@
-// BrailleCore client for the Word add-in (VSTO, .NET Framework 4.8) and any other .NET host.
+﻿// BrailleCore client for the Word add-in (VSTO, .NET Framework 4.8) and any other .NET host.
 // Single file, C# 7.3, no dependencies: talks JSON-RPC 2.0 (one message per line) over the per-user
 // named pipe opened by "tbs serve". Starts the service on demand when a path to tbs.exe is given.
 using System;
@@ -79,6 +79,34 @@ namespace ThaiBraille.Client
         public int Start, Length;
         public string Text, Kind;
         public string[] Flags;
+    }
+
+    /// <summary>OCR for images and scanned PDF pages. Engine: none, auto, typhoon, tesseract.</summary>
+    public sealed class OcrOptions
+    {
+        public string Engine = "none";
+        public string Url, Model, ApiKey, Tesseract, Langs;
+        public bool Force;
+
+        internal Dictionary<string, object> ToJson()
+        {
+            var d = new Dictionary<string, object> { { "engine", Engine ?? "none" }, { "force", Force } };
+            if (!string.IsNullOrEmpty(Url)) d["url"] = Url;
+            if (!string.IsNullOrEmpty(Model)) d["model"] = Model;
+            if (!string.IsNullOrEmpty(ApiKey)) d["apiKey"] = ApiKey;
+            if (!string.IsNullOrEmpty(Tesseract)) d["tesseract"] = Tesseract;
+            if (!string.IsNullOrEmpty(Langs)) d["langs"] = Langs;
+            return d;
+        }
+    }
+
+    /// <summary>An imported document: Text is translator input with Markdown headings (translate with Markdown = true).</summary>
+    public sealed class ImportResult
+    {
+        public string Title, Format, Text;
+        public int PageCount;
+        public List<string> Warnings = new List<string>();
+        public List<int> OcrPages = new List<int>(), UnreadPages = new List<int>();
     }
 
     public sealed class TranslateResult
@@ -222,6 +250,23 @@ namespace ThaiBraille.Client
         public Dictionary<string, object> AddTextCorrection(string word, string correctText, string scope = "User")
         {
             return (Dictionary<string, object>)Call("rules.add", new Dictionary<string, object> { { "word", word }, { "text", correctText }, { "scope", scope } });
+        }
+
+        /// <summary>Imports TXT, MD, HTML, EPUB, DAISY 2.02/3, DOCX, PDF or an image (OCR) into translator text.</summary>
+        public ImportResult Import(string path, OcrOptions ocr = null)
+        {
+            var p = new Dictionary<string, object> { { "path", path } };
+            if (ocr != null) p["ocr"] = ocr.ToJson();
+            var r = (Dictionary<string, object>)Call("import", p);
+            var res = new ImportResult
+            {
+                Title = r["title"] as string ?? "", Format = r["format"] as string ?? "", Text = r["text"] as string ?? "",
+                PageCount = Convert.ToInt32(r["pageCount"]),
+            };
+            foreach (var w in (List<object>)r["warnings"]) res.Warnings.Add((string)w);
+            foreach (var n in (List<object>)r["ocrPages"]) res.OcrPages.Add(Convert.ToInt32(n));
+            foreach (var n in (List<object>)r["unreadPages"]) res.UnreadPages.Add(Convert.ToInt32(n));
+            return res;
         }
 
         public string Chord(string keys) { return (string)((Dictionary<string, object>)Call("cells.chord", new Dictionary<string, object> { { "keys", keys } }))["cell"]; }

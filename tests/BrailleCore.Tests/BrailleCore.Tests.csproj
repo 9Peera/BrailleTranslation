@@ -15,6 +15,7 @@
     <Compile Include="..\..\src\WordAddin\Logic\*.cs" Link="WordAddinLogic\%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="..\fixtures\import\*" LinkBase="fixtures\import" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\native\win-x64\*.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\native\win-x64')" />
   </ItemGroup>
 </Project>

@@ -51,7 +51,14 @@ namespace ThaiBraille.Studio
 
             if (o.Input == null)
             {
-                using (var d = new OpenFileDialog { Title = "เลือกไฟล์ข้อความที่จะแปลเป็นอักษรเบรลล์", Filter = "ข้อความ (*.txt;*.md)|*.txt;*.md;*.markdown|ทุกไฟล์ (*.*)|*.*" })
+                using (var d = new OpenFileDialog
+                {
+                    Title = "เลือกเอกสารที่จะแปลเป็นอักษรเบรลล์",
+                    Filter = "เอกสารทั้งหมด|*.txt;*.md;*.markdown;*.html;*.htm;*.xhtml;*.epub;*.docx;*.pdf;ncc.html;*.opf;*.xml;*.zip;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.bmp|" +
+                             "ข้อความ (*.txt;*.md)|*.txt;*.md;*.markdown|PDF (*.pdf)|*.pdf|EPUB (*.epub)|*.epub|Word (*.docx)|*.docx|" +
+                             "DAISY (ncc.html, *.opf, *.zip)|ncc.html;*.opf;*.zip|เว็บเพจ (*.html)|*.html;*.htm;*.xhtml|" +
+                             "ภาพสแกน (OCR)|*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.bmp|ทุกไฟล์ (*.*)|*.*",
+                })
                 {
                     if (d.ShowDialog(owner) != DialogResult.OK) return 0;
                     o.Input = d.FileName;
@@ -60,10 +67,20 @@ namespace ThaiBraille.Studio
             }
             var snap = new SourceSnapshot
             {
-                Text = PlainText.ToTranslatorText(PlainText.Read(o.Input)),
                 FilePath = o.Source ?? "",
                 Title = o.Title ?? Path.GetFileName(o.Source ?? o.Input),
             };
+            if (IsDocument(o.Input))
+            {
+                // PDF, EPUB, DAISY, DOCX, HTML, Markdown, images: imported by the translator service (OCR as set in the settings).
+                var imp = host.Import(Path.GetFullPath(o.Input));
+                snap.Text = PlainText.ToTranslatorText(imp.Text);
+                snap.Markdown = true;
+                if (o.Title == null && !string.IsNullOrWhiteSpace(imp.Title)) snap.Title = imp.Title;
+                if (imp.Warnings.Count > 0 && o.Mode != "selftest")
+                    MessageBox.Show(owner, imp.Format + ": " + imp.Title + "\n\n" + string.Join("\n", imp.Warnings), BrailleHost.Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else snap.Text = PlainText.ToTranslatorText(PlainText.Read(o.Input));
             if (!string.IsNullOrEmpty(o.Source)) snap.Folder = Path.GetDirectoryName(o.Source) ?? "";
 
             if (o.Mode == "correct")
@@ -107,6 +124,18 @@ namespace ThaiBraille.Studio
             }
         }
 
+        private static readonly string[] DocumentExtensions =
+        {
+            ".md", ".markdown", ".html", ".htm", ".xhtml", ".epub", ".docx", ".pdf", ".opf", ".xml", ".zip",
+            ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".gif", ".webp", ".jp2",
+        };
+
+        private static bool IsDocument(string path)
+        {
+            if (Directory.Exists(path)) return true;
+            return Array.IndexOf(DocumentExtensions, Path.GetExtension(path).ToLowerInvariant()) >= 0;
+        }
+
         private static string SelfTest(StudioHost host)
         {
             var sb = new StringBuilder();
@@ -119,6 +148,12 @@ namespace ThaiBraille.Studio
             sb.AppendLine("ok  Index V5 job " + job.Data.Length + " bytes");
             if (!BrailleHost.BuildInkRtf(snap, res, host.Settings).StartsWith("{\\rtf1")) throw new Exception("rtf");
             sb.AppendLine("ok  ink RTF");
+            var html = Path.Combine(Path.GetTempPath(), "tbs-selftest-" + Guid.NewGuid().ToString("N") + ".html");
+            File.WriteAllText(html, "<html><body><h1>หัวเรื่อง</h1><p>เนื้อความ</p></body></html>", new UTF8Encoding(false));
+            var imp = host.Import(html);
+            File.Delete(html);
+            if (imp.Text != "# หัวเรื่อง\nเนื้อความ") throw new Exception("import: " + imp.Text);
+            sb.AppendLine("ok  import HTML through the service");
             sb.AppendLine("server " + BrailleHost.FindServer(host.Settings));
             host.ShutdownService();
             return sb.ToString();

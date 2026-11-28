@@ -399,6 +399,8 @@ t.Test("plain text files: UTF-8, UTF-16, Thai ANSI (874), offsets kept", () =>
     Directory.Delete(dir, true);
 });
 
+ImportTests.Run(t);
+
 return t.Summary();
 
 static class BrailleTranslatorProbe

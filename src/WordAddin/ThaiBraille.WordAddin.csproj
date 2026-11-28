@@ -27,5 +27,6 @@
     <Reference Include="System.Drawing" />
     <Reference Include="Microsoft.CSharp" />
     <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.Security" />
   </ItemGroup>
 </Project>

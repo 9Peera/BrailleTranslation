@@ -23,6 +23,13 @@ namespace ThaiBraille.WordAddin.Logic
         public int Copies = 1;
         public bool Interline = true;                // ink print: text under each braille line
         public string ServerPath = "";
+        // OCR for scanned PDFs and images: auto = Typhoon when an API key or a local server is set, else Tesseract if installed.
+        public string OcrEngine = "auto";
+        public string OcrUrl = "";                   // "" = api.opentyphoon.ai; or a local vLLM/Ollama server, e.g. http://localhost:8000/v1
+        public string OcrModel = "";                 // "" = typhoon-ocr
+        public string TesseractPath = "";            // "" = find it
+        public static readonly string[] OcrEngines = { "auto", "typhoon", "tesseract", "none" };
+        public static readonly string[] OcrEngineNames = { "อัตโนมัติ (Typhoon ถ้าตั้งค่าไว้ ไม่เช่นนั้น Tesseract)", "Typhoon OCR", "Tesseract (ออฟไลน์)", "ไม่ใช้ OCR" };
 
         public static readonly string[] Tables = { "th-g1.utb", "th-g2.ctb", "th-g0.utb" };
         public static readonly string[] TableNames = { "ไทยเกรด 1 (ค่าเริ่มต้น)", "ไทยเกรด 2 (อักษรย่อ)", "ไทยเกรด 0 (ทีละตัวอักษร)" };
@@ -53,6 +60,7 @@ namespace ThaiBraille.WordAddin.Logic
                 ["Indent"] = Indent.ToString(ci), ["PageNumbers"] = PageNumbers, ["SpaceWords"] = SpaceWords ? "1" : "0",
                 ["ReviewMarks"] = ReviewMarks ? "1" : "0", ["Embosser"] = Embosser ?? "", ["Copies"] = Copies.ToString(ci),
                 ["Interline"] = Interline ? "1" : "0", ["ServerPath"] = ServerPath ?? "",
+                ["OcrEngine"] = OcrEngine ?? "auto", ["OcrUrl"] = OcrUrl ?? "", ["OcrModel"] = OcrModel ?? "", ["TesseractPath"] = TesseractPath ?? "",
                 ["EmbosserModel"] = EmbosserId ?? "generic", ["EmbosserPaper"] = EmbosserPaper ?? "", ["Duplex"] = Duplex ? "1" : "0",
             };
         }
@@ -77,6 +85,10 @@ namespace ThaiBraille.WordAddin.Logic
             if (d.TryGetValue("EmbosserModel", out v)) s.EmbosserId = Embossers.Find(v).Id;
             if (d.TryGetValue("EmbosserPaper", out v)) s.EmbosserPaper = Embossers.FindPaper(Embossers.Find(s.EmbosserId), v).Id;
             s.Duplex = Bool(d, "Duplex", false);
+            if (d.TryGetValue("OcrEngine", out v) && Array.IndexOf(OcrEngines, v) >= 0) s.OcrEngine = v;
+            if (d.TryGetValue("OcrUrl", out v)) s.OcrUrl = (v ?? "").Trim();
+            if (d.TryGetValue("OcrModel", out v)) s.OcrModel = (v ?? "").Trim();
+            if (d.TryGetValue("TesseractPath", out v)) s.TesseractPath = (v ?? "").Trim();
             return s;
         }
 

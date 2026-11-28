@@ -154,6 +154,14 @@ class BrailleCoreClient:
 	def info(self) -> dict:
 		return self.call("info")
 
+	def import_document(self, path: str, ocr: dict | None = None) -> dict:
+		"""TXT, MD, HTML, EPUB, DAISY 2.02/3, DOCX, PDF, images. ocr: {"engine": "none|auto|typhoon|tesseract", "url", "model", "apiKey"}.
+		Returns {title, format, text, warnings, ocrPages, unreadPages, pageCount}; translate text with markdown=True."""
+		params = {"path": path}
+		if ocr:
+			params["ocr"] = ocr
+		return self.call("import", params)
+
 	def segment(self, text: str, **profile) -> dict:
 		return self.call("segment", {"text": text, "profile": profile})
 
