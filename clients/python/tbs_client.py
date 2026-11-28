@@ -162,6 +162,15 @@ class BrailleCoreClient:
 			params["ocr"] = ocr
 		return self.call("import", params)
 
+	def back_translate(self, cells: str | None = None, path: str | None = None, table: str = "th-g1.utb") -> dict:
+		"""Braille → Thai print: cells (Unicode braille) or a .brf/.pef/.txt file. Returns {text}."""
+		params = {"table": table}
+		if path:
+			params["path"] = path
+		else:
+			params["cells"] = cells or ""
+		return self.call("backtranslate", params)
+
 	def segment(self, text: str, **profile) -> dict:
 		return self.call("segment", {"text": text, "profile": profile})
 

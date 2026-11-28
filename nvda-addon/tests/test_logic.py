@@ -58,7 +58,8 @@ def install_stubs():
 
 	mod("addonHandler", initTranslation=lambda: None)
 	spoken = []
-	mod("ui", message=lambda s: spoken.append(s))
+	browsed = []
+	mod("ui", message=lambda s: spoken.append(s), browseableMessage=lambda text, title=None, *a, **k: browsed.append((text, title)))
 
 	class Section(dict):
 		pass
@@ -105,7 +106,7 @@ def install_stubs():
 	gh = mod("gui.guiHelper", BoxSizerHelper=W, ButtonHelper=W, BORDER_FOR_DIALOGS=10)
 	nc = mod("gui.nvdaControls")
 	gui.settingsDialogs, gui.guiHelper, gui.nvdaControls = sd, gh, nc
-	return spoken, focus
+	return spoken, focus, browsed
 
 
 class FakeTextInfo:
@@ -163,7 +164,7 @@ class FakeObj:
 		pass
 
 
-spoken, focus = install_stubs()
+spoken, focus, browsed = install_stubs()
 logic = importlib.import_module("thaiBrailleStudio.logic")
 
 
@@ -408,6 +409,31 @@ def plugin_flow_against_real_service():
 		focus["obj"] = FakeObj("   ")
 		p.script_translateDocument(None)
 		assert spoken[-1] == "No text to translate here"
+
+		# NVDA+Alt+O with a Word document: imported, translated with headings, preview without a source to jump to
+		fixtures = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests", "fixtures", "import")
+		shown.clear()
+		p.open_document(os.path.join(fixtures, "sample.docx"))
+		deadline = time.time() + 60
+		while not shown and time.time() < deadline:
+			time.sleep(0.05)
+		assert shown, "no preview after import; spoken=%s" % spoken[-3:]
+		doc3, r3 = shown[-1]
+		assert doc3.text.startswith("# อักษรเบรลล์ไทย") and doc3.start is None
+		assert r3["pages"][0]["lines"][0]["cells"].startswith("⠀"), "heading centred"
+
+		# NVDA+Alt+O with a BRF file: read back as print in a browseable window
+		brf = p.client().translate("อักษรเบรลล์ไทย\nนักเรียนอ่านหนังสือ", outputs=["brf"], width=30)["brf"]
+		import tempfile
+		path = os.path.join(tempfile.mkdtemp(), "a.brf")
+		with open(path, "w", encoding="ascii", newline="") as f:
+			f.write(brf)
+		browsed.clear()
+		p.open_document(path)
+		deadline = time.time() + 60
+		while not browsed and time.time() < deadline:
+			time.sleep(0.05)
+		assert browsed and browsed[-1][0] == "อักษรเบรลล์ไทย\nนักเรียนอ่านหนังสือ", browsed
 	finally:
 		try:
 			p.client().call("shutdown")

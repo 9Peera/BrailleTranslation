@@ -173,14 +173,64 @@ namespace ThaiBraille.WordAddin
             Status("กำลังนำเข้า " + Path.GetFileName(path) + "...");
             try
             {
-                var ocr = new OcrOptions
-                {
-                    Engine = _settings.OcrEngine, Url = _settings.OcrUrl, Model = _settings.OcrModel,
-                    ApiKey = SettingsStore.LoadOcrKey(), Tesseract = _settings.TesseractPath,
-                };
+                var ocr = OcrSettings();
                 return WithService(c => c.Import(path, ocr));
             }
             finally { Cursor.Current = old; Status(""); }
+        }
+
+        /// <summary>A BRF / PEF / Unicode braille file read back as print, with the table in the settings.</summary>
+        public string BackTranslate(string path)
+        {
+            var old = Cursor.Current;
+            Cursor.Current = Cursors.WaitCursor;
+            try { return WithService(c => c.BackTranslate(path, null, _settings.Table)); }
+            finally { Cursor.Current = old; }
+        }
+
+        private OcrOptions OcrSettings()
+        {
+            return new OcrOptions
+            {
+                Engine = _settings.OcrEngine, Url = _settings.OcrUrl, Model = _settings.OcrModel,
+                ApiKey = SettingsStore.LoadOcrKey(), Tesseract = _settings.TesseractPath,
+            };
+        }
+
+        /// <summary>Daily, in the background, on its own connection: the update runs in the translator service and
+        /// finishes there even if this program closes first.</summary>
+        public void UpdateOcrInBackground()
+        {
+            if (!_settings.AutoUpdateOcr) return;
+            var ocr = OcrSettings();
+            string exe;
+            try { exe = FindServer(_settings); } catch { return; }
+            var t = new System.Threading.Thread(() =>
+            {
+                try { using (var c = new BrailleCoreClient(null, exe, 4000)) c.UpdateOcr(ocr, true); } catch { }
+            }) { IsBackground = true, Name = "OCR update" };
+            t.Start();
+        }
+
+        /// <summary>Runs the OCR update now and describes the result.</summary>
+        public string UpdateOcrNow()
+        {
+            var old = Cursor.Current;
+            Cursor.Current = Cursors.WaitCursor;
+            try
+            {
+                var r = WithService(c => c.UpdateOcr(OcrSettings(), false));
+                var sb = new StringBuilder();
+                foreach (var key in new[] { "updated", "current", "notices", "errors" })
+                {
+                    object list;
+                    if (!r.TryGetValue(key, out list) || !(list is List<object> items) || items.Count == 0) continue;
+                    sb.AppendLine(key == "updated" ? "อัปเดตแล้ว:" : key == "current" ? "เป็นรุ่นล่าสุดอยู่แล้ว:" : key == "notices" ? "แจ้งให้ทราบ:" : "ตรวจไม่สำเร็จ:");
+                    foreach (var x in items) sb.AppendLine("  • " + x);
+                }
+                return sb.Length == 0 ? "ไม่มีอะไรต้องอัปเดต" : sb.ToString();
+            }
+            finally { Cursor.Current = old; }
         }
 
         // ---------------------------------------------------------------- output
@@ -263,7 +313,7 @@ namespace ThaiBraille.WordAddin
 
         public void ShowSettings(IWin32Window owner)
         {
-            using (var f = new SettingsForm(_settings))
+            using (var f = new SettingsForm(_settings, UpdateOcrNow))
             {
                 if (f.ShowDialog(owner) != DialogResult.OK) return;
                 var old = _settings.ServerPath;

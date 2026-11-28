@@ -30,6 +30,11 @@ static class Cli
           tbs import <ไฟล์|โฟลเดอร์> [-o out.md] [--ocr auto|typhoon|tesseract|none] [--ocr-url URL] [--ocr-model M]
                         [--force-ocr] [--langs tha+eng]   TXT, MD, HTML, EPUB, DAISY 2.02/3, DOCX, PDF, ภาพ (OCR)
                         Typhoon OCR: API key ใน TYPHOON_API_KEY หรือ --ocr-url ของเครื่องที่รันโมเดลเอง (vLLM/Ollama)
+          tbs ocr status | update [--ocr-url URL] [--ocr-model M] [--offline]
+                        อัปเดต OCR: โมเดล Tesseract (tessdata_best tha/eng), prompt และโมเดล Typhoon OCR, แจ้ง Tesseract รุ่นใหม่
+          tbs back <ไฟล์ .brf|.pef|.txt> | -t "⠛⠥…" [--table th-g1.utb] [-o out.txt]
+                        แปลกลับอักษรเบรลล์เป็นข้อความไทย (เกรด 0/1/2; หัวเรื่อง, ย่อหน้า, ตัดเลขหน้า)
+          tbs repair (-t "ข้อความ" | -f file) [--ocr]   ซ่อมช่องว่างและตัวอักษรลอยภาษาไทย (--ocr: ช่องว่างเดี่ยวไม่แน่นอน)
           tbs translate (-t "ข้อความ" | -f ไฟล์ใดก็ได้ที่ import ได้) [-o out.brf|.pef|.txt] [ตัวเลือก OCR เหมือน import]
                         [--table th-g0.utb|th-g1.utb|th-g2.ctb] [--width 40] [--lines 25] [--paper a4]
                         [--space-words] [--indent 2] [--review-marks] [--rules-db db] [--doc-rules rules.json]
@@ -55,6 +60,9 @@ static class Cli
             "segment" => Segment(o),
             "translate" => Translate(o),
             "import" => Import(o),
+            "ocr" => Ocr(o),
+            "repair" => Repair(o),
+            "back" => Back(o),
             "rules" => Rules(o),
             "dots" => Dots(o),
             "chord" => Chord(o),
@@ -97,7 +105,58 @@ static class Cli
         Console.Error.WriteLine($"-- นำเข้า {doc.Format}: \"{doc.Title}\"" + (doc.PageCount > 0 ? $", {doc.PageCount} หน้า" : "") +
             (doc.OcrPages.Count > 0 ? $", OCR {doc.OcrPages.Count} หน้า" : ""));
         foreach (var w in doc.Warnings) Console.Error.WriteLine("   ! " + w);
+        if (doc.SpacesRemoved + doc.MarksMoved + doc.MarksDropped > 0)
+            Console.Error.WriteLine($"   ซ่อมภาษาไทย: ลบช่องว่างเกิน {doc.SpacesRemoved}, ย้ายตัวอักษรลอย {doc.MarksMoved}, ตัดตัวอักษรลอย {doc.MarksDropped}");
         return doc;
+    }
+
+    static int Ocr(Opts o)
+    {
+        var cmd = o.Positional.FirstOrDefault() ?? "status";
+        if (cmd == "status")
+        {
+            var st = OcrUpdater.State();
+            Console.WriteLine($"โฟลเดอร์ OCR: {OcrUpdater.Root}");
+            Console.WriteLine($"ตรวจล่าสุด: {st["lastCheck"]?.GetValue<string>() ?? "ยังไม่เคย"}");
+            Console.WriteLine($"Tesseract: {OcrUpdater.TesseractVersion(null) ?? "ไม่พบ"} ({TesseractOcr.Find() ?? "-"})");
+            Console.WriteLine($"โมเดล Tesseract ของ Thai Braille Studio: {(TesseractOcr.TessdataDir("tha+eng") ?? "ยังไม่ได้ดาวน์โหลด (tbs ocr update)")}");
+            Console.WriteLine($"Typhoon OCR prompt: {(OcrUpdater.VerifiedPrompt() != null ? "ฉบับที่ดาวน์โหลด" : "ฉบับในโปรแกรม")}");
+            Console.WriteLine($"Typhoon OCR โมเดล: {OcrUpdater.ChosenModel(o.Get("--ocr-url")) ?? TyphoonOcr.DefaultModel}");
+            return 0;
+        }
+        if (cmd != "update") throw new ArgumentException("tbs ocr status | update");
+        var r = OcrUpdater.Update(new OcrUpdater.Options
+        {
+            TyphoonUrl = o.Get("--ocr-url"), TyphoonModel = o.Get("--ocr-model"), Offline = o.Has("--offline"),
+        });
+        Console.WriteLine($"manifest: {r.ManifestSource}");
+        Console.WriteLine(r.ToString());
+        return r.Errors.Count == 0 ? 0 : 4;
+    }
+
+    static int Back(Opts o)
+    {
+        var table = o.Get("--table") ?? "th-g1.utb";
+        var bt = BackTranslator.For(table, ThaiSegmenter.LoadDefault());
+        string text;
+        if (o.Get("-t") is string cells) text = bt.Decode(cells.Any(c => c >= '\u2800' && c <= '\u28FF') ? cells : BrailleReader.FromBrf(cells));
+        else
+        {
+            var path = o.Positional.FirstOrDefault() ?? o.Get("-f") ?? throw new ArgumentException("tbs back <file> หรือ -t \"⠛⠥\"");
+            text = BrailleReader.BackTranslateFile(path, bt);
+        }
+        if (o.Get("-o") is string outPath) File.WriteAllText(outPath, text + "\n", new UTF8Encoding(false));
+        else Console.WriteLine(text);
+        return 0;
+    }
+
+    static int Repair(Opts o)
+    {
+        var text = o.Get("-t") ?? (o.Get("-f") is string f ? File.ReadAllText(f) : throw new ArgumentException("Give -t \"text\" or -f file."));
+        var r = new ThaiBraille.Core.Text.ThaiRepair(ThaiSegmenter.LoadDefault()).Repair(text, o.Has("--ocr"));
+        Console.WriteLine(r.Text);
+        Console.Error.WriteLine($"-- ลบช่องว่าง {r.SpacesRemoved} | ย้ายตัวอักษรลอย {r.MarksMoved} | ตัดตัวอักษรลอยที่ไม่มีที่เกาะ {r.MarksDropped}");
+        return 0;
     }
 
     static int Import(Opts o)
@@ -324,7 +383,7 @@ sealed class Opts
 {
     private readonly Dictionary<string, string?> _named = new();
     public List<string> Positional { get; } = new();
-    private static readonly HashSet<string> Flags = new() { "--space-words", "--review-marks", "--markdown", "--stdio", "--force-ocr" };
+    private static readonly HashSet<string> Flags = new() { "--space-words", "--review-marks", "--markdown", "--stdio", "--force-ocr", "--offline", "--ocr" };
 
     public static Opts Parse(string[] a)
     {

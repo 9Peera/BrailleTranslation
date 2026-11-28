@@ -28,7 +28,7 @@ public sealed class TyphoonOcr : IOcrEngine
     public TyphoonOcr(string? url = null, string? model = null, string? apiKey = null, string figureLanguage = "Thai")
     {
         _url = (string.IsNullOrWhiteSpace(url) ? DefaultUrl : url!).TrimEnd('/');
-        _model = string.IsNullOrWhiteSpace(model) ? DefaultModel : model!;
+        _model = !string.IsNullOrWhiteSpace(model) ? model! : OcrUpdater.ChosenModel(url) ?? DefaultModel;
         _key = apiKey ?? Environment.GetEnvironmentVariable("TYPHOON_OCR_API_KEY") ?? Environment.GetEnvironmentVariable("TYPHOON_API_KEY") ?? "";
         _figureLanguage = figureLanguage == "English" ? "English" : "Thai";
         if (_url.StartsWith(DefaultUrl, StringComparison.OrdinalIgnoreCase) && _key.Length == 0)
@@ -37,13 +37,16 @@ public sealed class TyphoonOcr : IOcrEngine
 
     public string Name => "Typhoon OCR (" + _model + ")";
 
-    public static string Prompt(string figureLanguage)
+    /// <summary>The current prompt: the one OcrUpdater downloaded and verified, else the copy built in.</summary>
+    public static string Prompt(string figureLanguage) => (OcrUpdater.VerifiedPrompt() ?? EmbeddedPrompt()).Replace("{figure_language}", figureLanguage);
+
+    public static string EmbeddedPrompt()
     {
         // The exact Typhoon OCR v1.5 prompt (Apache-2.0, SCB 10X; see data/ocr/NOTICE.md), embedded in the assembly.
-        using var s = typeof(TyphoonOcr).Assembly.GetManifestResourceStream("ThaiBraille.Core.typhoon-ocr-v1.5-prompt.txt")
-            ?? throw new FileNotFoundException("typhoon-ocr-v1.5-prompt.txt");
+        using var s = typeof(TyphoonOcr).Assembly.GetManifestResourceStream("ThaiBraille.Core.typhoon-ocr-prompt.txt")
+            ?? throw new FileNotFoundException("typhoon-ocr-prompt.txt");
         using var r = new StreamReader(s, Encoding.UTF8);
-        return r.ReadToEnd().Replace("{figure_language}", figureLanguage);
+        return r.ReadToEnd();
     }
 
     public string Recognize(byte[] image, string mime, CancellationToken cancel)
@@ -112,6 +115,14 @@ public sealed class TesseractOcr : IOcrEngine
         return null;
     }
 
+    /// <summary>tessdata folder kept up to date by OcrUpdater (best models), used when it has the languages.</summary>
+    public static string? TessdataDir(string langs)
+    {
+        var dir = OcrUpdater.TessdataDir;
+        foreach (var l in langs.Split('+')) if (!File.Exists(Path.Combine(dir, l + ".traineddata"))) return null;
+        return dir;
+    }
+
     public string Recognize(byte[] image, string mime, CancellationToken cancel)
     {
         var ext = mime switch { "image/jpeg" => ".jpg", "image/tiff" => ".tif", "image/jp2" => ".jp2", "image/bmp" => ".bmp", "image/gif" => ".gif", "image/webp" => ".webp", _ => ".png" };
@@ -124,13 +135,17 @@ public sealed class TesseractOcr : IOcrEngine
                 RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
                 StandardOutputEncoding = Encoding.UTF8,
             };
-            foreach (var a in new[] { tmp, "stdout", "-l", _langs, "--psm", "3", "-c", "preserve_interword_spaces=1" }) psi.ArgumentList.Add(a);
+            var args = new List<string> { tmp, "stdout", "-l", _langs, "--psm", "3" };
+            if (TessdataDir(_langs) is string td) { args.Add("--tessdata-dir"); args.Add(td); }
+            args.Add("-c"); args.Add("tessedit_create_tsv=1");   // word boxes: spaces and stray marks judged from geometry
+            args.Add("-c"); args.Add("tessedit_create_txt=0");
+            foreach (var a in args) psi.ArgumentList.Add(a);
             using var p = Process.Start(psi)!;
             var err = p.StandardError.ReadToEndAsync();
             var outp = p.StandardOutput.ReadToEnd();
             if (!p.WaitForExit(300_000)) { try { p.Kill(true); } catch { } throw new TimeoutException("Tesseract ใช้เวลานานเกินไป"); }
             if (p.ExitCode != 0) throw new InvalidOperationException("Tesseract: " + err.Result.Trim());
-            return OcrText.FromPlainLines(OcrText.CleanTesseract(outp));
+            return OcrText.FromTesseractTsv(outp);
         }
         finally { try { File.Delete(tmp); } catch { } }
     }
@@ -138,6 +153,110 @@ public sealed class TesseractOcr : IOcrEngine
 
 public static class OcrText
 {
+    private sealed class Word { public int Block, Par, Line, Left, Top, Width, Height; public double Conf; public string Text = ""; }
+
+    /// <summary>
+    /// Rebuilds text from Tesseract TSV word boxes (one box per Thai glyph cluster, per Latin word):
+    ///  - rows whose boxes are much shorter than the text (tone marks and upper vowels read as a line) are dropped;
+    ///  - gaps between Thai boxes ≥ 0.55 × line height are spaces (U+2002, certain), 0.42–0.55 uncertain (U+2009,
+    ///    joined: real Thai spaces measure wider),
+    ///    smaller ones nothing; next to Latin or digits ≥ 0.3 is a space. ThaiRepair settles the uncertain ones;
+    ///  - lines of a paragraph join (Thai to Thai without a space); a paragraph that Tesseract cut at noise is rejoined
+    ///    when its previous line reached the right margin.
+    /// Thresholds were measured on Thai pages at 150 dpi (PNG, JPEG) and 300 dpi.
+    /// </summary>
+    public static double? Otsu(List<double> xs)
+    {
+        if (xs.Count < 8) return null;
+        var v = xs.OrderBy(x => x).ToArray();
+        double best = -1, at = 0, total = v.Sum();
+        double sumLeft = 0;
+        for (int i = 1; i < v.Length; i++)
+        {
+            sumLeft += v[i - 1];
+            double w0 = i, w1 = v.Length - i, m0 = sumLeft / w0, m1 = (total - sumLeft) / w1;
+            double between = w0 * w1 * (m0 - m1) * (m0 - m1);
+            if (between > best) { best = between; at = (v[i - 1] + v[i]) / 2; }
+        }
+        return at;
+    }
+
+    public static string FromTesseractTsv(string tsv)
+    {
+        var words = new List<Word>();
+        foreach (var row in tsv.Replace("\r", "").Split('\n').Skip(1))
+        {
+            var f = row.Split('\t');
+            if (f.Length < 12 || f[0] != "5" || f[11].Trim().Length == 0) continue;
+            int I(int k) => int.TryParse(f[k], out var v) ? v : 0;
+            words.Add(new Word
+            {
+                Block = I(2), Par = I(3), Line = I(4), Left = I(6), Top = I(7), Width = I(8), Height = I(9),
+                Conf = double.TryParse(f[10], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var c) ? c : 0,
+                Text = f[11].Trim(),
+            });
+        }
+        if (words.Count == 0) return "";
+        double Median(IEnumerable<double> xs) { var l = xs.OrderBy(x => x).ToList(); return l.Count == 0 ? 0 : l[l.Count / 2]; }
+        double docH = Median(words.Select(w => (double)w.Height));
+        var lines = words.GroupBy(w => (w.Block, w.Par, w.Line)).Select(g => g.OrderBy(w => w.Left).ToList()).ToList();
+        lines = lines.Where(l => Median(l.Select(w => (double)w.Height)) >= 0.6 * docH && l.Any(w => w.Conf > 20)
+                                 && !(l.Count <= 4 && l.Average(w => w.Conf) < 60)                 // a few unsure boxes: specks
+                                 && !(l.Count <= 4 && l.All(w => w.Text.Length == 1 && !IsThaiConsonant(w.Text[0]) && !char.IsLetter(w.Text[0]))))
+                    .ToList();
+        if (lines.Count == 0) return "";
+        double minLeft = lines.Min(l => l[0].Left);
+        var rights = lines.Select(l => (double)l.Max(w => w.Left + w.Width)).OrderBy(x => x).ToList();
+        double right = rights[(int)(rights.Count * 0.9)];
+
+        // Space threshold for Thai, measured on real pages (150 dpi PNG/JPEG, 300 dpi): gaps that are not spaces stay
+        // ≤ 0.5 × line height, real spaces are 0.57–0.86. Anything from 0.55 up is a space (certain; the dictionary still
+        // rejoins it if it splits a word), 0.42–0.55 is uncertain and joined.
+        const double certainAt = 0.55, uncertainAt = 0.42;
+
+        string LineText(List<Word> l)
+        {
+            double h = Math.Max(1, Median(l.Select(w => (double)w.Height)));
+            double Gap(int k) => k <= 0 || k >= l.Count ? double.MaxValue : (l[k].Left - (l[k - 1].Left + l[k - 1].Width)) / h;
+            // specks: short isolated boxes (dust, stray marks between lines) — not Thai marks, which sit next to their consonant
+            var keep = l.Where((w, k) => !((w.Height < 0.55 * h && w.Conf < 95 || w.Height < 0.7 * h && w.Text.Length == 1 && w.Text[0] != 'ๆ' && w.Text[0] != 'ฯ' && !char.IsLetter(w.Text[0]))
+                                           && Gap(k) > 0.8 && Gap(k + 1) > 0.8)).ToList();
+            if (keep.Count == 0) return "";
+            l = keep;
+            var sb = new StringBuilder(l[0].Text);
+            for (int k = 1; k < l.Count; k++)
+            {
+                var a = l[k - 1]; var b = l[k];
+                double g = Gap(k);
+                char ca = a.Text[^1], cb = b.Text[0];
+                bool thai = IsThai(ca) && IsThai(cb);
+                if (thai) { if (g >= certainAt) sb.Append('\u2002'); else if (g >= uncertainAt) sb.Append('\u2009'); }
+                else if (g >= 0.3 && ".,:;!?)]}%\u0E2F\u0E46".IndexOf(cb) < 0 && "([{".IndexOf(ca) < 0) sb.Append(' ');
+                sb.Append(b.Text);
+            }
+            return sb.ToString();
+        }
+
+        var paras = new List<StringBuilder>();
+        (int, int)? lastKey = null; List<Word>? lastLine = null;
+        foreach (var l in lines)
+        {
+            var key = (l[0].Block, l[0].Par);
+            bool continues = lastLine != null && (key == lastKey
+                || (lastLine.Max(w => w.Left + w.Width) >= right - 2 * docH && l[0].Left <= minLeft + docH));
+            var text = LineText(l);
+            if (text.Length == 0) continue;
+            if (continues && paras.Count > 0)
+            {
+                var p = paras[^1];
+                if (!(IsThai(p[p.Length - 1]) && IsThai(text[0]))) p.Append(' ');   // Thai lines wrap between words without a space
+                p.Append(text);
+            }
+            else paras.Add(new StringBuilder(text));
+            lastKey = key; lastLine = l;
+        }
+        return string.Join("\n", paras.Select(p => p.ToString().Trim()));
+    }
     private static bool IsThaiConsonant(char c) => c >= '\u0E01' && c <= '\u0E2E';
 
     /// <summary>

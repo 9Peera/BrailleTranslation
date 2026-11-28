@@ -8,6 +8,7 @@ segmentation so lines break only between words.
 
 - **NVDA+Alt+B** translates the selection (or the whole document) and opens the braille preview
 - **NVDA+Alt+Shift+B** translates the text on the clipboard
+- **NVDA+Alt+O** opens a document — PDF (scanned pages are read with OCR), EPUB, DAISY, Word, web page, image — and translates it, or opens a braille file (BRF, PEF) and shows it as print
 - Gestures can be changed in NVDA menu > Preferences > Input gestures > ThaiBraille Studio
 
 ## Braille preview

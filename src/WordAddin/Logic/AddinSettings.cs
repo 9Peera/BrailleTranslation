@@ -28,6 +28,7 @@ namespace ThaiBraille.WordAddin.Logic
         public string OcrUrl = "";                   // "" = api.opentyphoon.ai; or a local vLLM/Ollama server, e.g. http://localhost:8000/v1
         public string OcrModel = "";                 // "" = typhoon-ocr
         public string TesseractPath = "";            // "" = find it
+        public bool AutoUpdateOcr = true;            // check OCR models/prompt/server model once a day
         public static readonly string[] OcrEngines = { "auto", "typhoon", "tesseract", "none" };
         public static readonly string[] OcrEngineNames = { "อัตโนมัติ (Typhoon ถ้าตั้งค่าไว้ ไม่เช่นนั้น Tesseract)", "Typhoon OCR", "Tesseract (ออฟไลน์)", "ไม่ใช้ OCR" };
 
@@ -60,7 +61,7 @@ namespace ThaiBraille.WordAddin.Logic
                 ["Indent"] = Indent.ToString(ci), ["PageNumbers"] = PageNumbers, ["SpaceWords"] = SpaceWords ? "1" : "0",
                 ["ReviewMarks"] = ReviewMarks ? "1" : "0", ["Embosser"] = Embosser ?? "", ["Copies"] = Copies.ToString(ci),
                 ["Interline"] = Interline ? "1" : "0", ["ServerPath"] = ServerPath ?? "",
-                ["OcrEngine"] = OcrEngine ?? "auto", ["OcrUrl"] = OcrUrl ?? "", ["OcrModel"] = OcrModel ?? "", ["TesseractPath"] = TesseractPath ?? "",
+                ["OcrEngine"] = OcrEngine ?? "auto", ["OcrUrl"] = OcrUrl ?? "", ["OcrModel"] = OcrModel ?? "", ["TesseractPath"] = TesseractPath ?? "", ["AutoUpdateOcr"] = AutoUpdateOcr ? "1" : "0",
                 ["EmbosserModel"] = EmbosserId ?? "generic", ["EmbosserPaper"] = EmbosserPaper ?? "", ["Duplex"] = Duplex ? "1" : "0",
             };
         }
@@ -89,6 +90,7 @@ namespace ThaiBraille.WordAddin.Logic
             if (d.TryGetValue("OcrUrl", out v)) s.OcrUrl = (v ?? "").Trim();
             if (d.TryGetValue("OcrModel", out v)) s.OcrModel = (v ?? "").Trim();
             if (d.TryGetValue("TesseractPath", out v)) s.TesseractPath = (v ?? "").Trim();
+            s.AutoUpdateOcr = Bool(d, "AutoUpdateOcr", true);
             return s;
         }
 

@@ -11,6 +11,6 @@
     <Description>BrailleCore: Thai-aware braille translation engine (liblouis + layered Thai word segmentation).</Description>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="..\..\data\ocr\typhoon-ocr-v1.5-prompt.txt" LogicalName="ThaiBraille.Core.typhoon-ocr-v1.5-prompt.txt" />
+    <EmbeddedResource Include="..\..\data\ocr\typhoon-ocr-prompt.txt" LogicalName="ThaiBraille.Core.typhoon-ocr-prompt.txt" />
   </ItemGroup>
 </Project>

@@ -269,6 +269,29 @@ namespace ThaiBraille.Client
             return res;
         }
 
+        /// <summary>Brings OCR engines up to date (models, prompt, server model). ifDue: at most once a day.
+        /// Returns lists "updated", "current", "notices", "errors" (or "skipped" = true).</summary>
+        public Dictionary<string, object> UpdateOcr(OcrOptions ocr, bool ifDue)
+        {
+            var p = new Dictionary<string, object> { { "ifDue", ifDue } };
+            if (ocr != null)
+            {
+                if (!string.IsNullOrEmpty(ocr.Url)) p["url"] = ocr.Url;
+                if (!string.IsNullOrEmpty(ocr.ApiKey)) p["apiKey"] = ocr.ApiKey;
+                if (!string.IsNullOrEmpty(ocr.Model)) p["model"] = ocr.Model;
+                if (!string.IsNullOrEmpty(ocr.Tesseract)) p["tesseract"] = ocr.Tesseract;
+            }
+            return (Dictionary<string, object>)Call("ocr.update", p);
+        }
+
+        /// <summary>Braille → Thai print: a .brf/.pef/Unicode braille file, or cells when path is null.</summary>
+        public string BackTranslate(string path, string cells, string table)
+        {
+            var p = new Dictionary<string, object> { { "table", table ?? "th-g1.utb" } };
+            if (!string.IsNullOrEmpty(path)) p["path"] = path; else p["cells"] = cells ?? "";
+            return (string)((Dictionary<string, object>)Call("backtranslate", p))["text"];
+        }
+
         public string Chord(string keys) { return (string)((Dictionary<string, object>)Call("cells.chord", new Dictionary<string, object> { { "keys", keys } }))["cell"]; }
 
         private static int Int(object o) { return Convert.ToInt32(o, CultureInfo.InvariantCulture); }

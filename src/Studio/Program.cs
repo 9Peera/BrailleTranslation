@@ -30,6 +30,7 @@ namespace ThaiBraille.Studio
             IWin32Window owner = o.Owner != IntPtr.Zero ? new Win32Window(o.Owner) : null;
             using (var host = new StudioHost(owner))
             {
+                if (o.Mode != "selftest") host.UpdateOcrInBackground();
                 try { return Run(host, o, owner); }
                 catch (Exception ex)
                 {
@@ -54,7 +55,7 @@ namespace ThaiBraille.Studio
                 using (var d = new OpenFileDialog
                 {
                     Title = "เลือกเอกสารที่จะแปลเป็นอักษรเบรลล์",
-                    Filter = "เอกสารทั้งหมด|*.txt;*.md;*.markdown;*.html;*.htm;*.xhtml;*.epub;*.docx;*.pdf;ncc.html;*.opf;*.xml;*.zip;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.bmp|" +
+                    Filter = "อักษรเบรลล์ → ตัวพิมพ์ (*.brf;*.pef)|*.brf;*.pef|เอกสารทั้งหมด|*.txt;*.md;*.markdown;*.html;*.htm;*.xhtml;*.epub;*.docx;*.pdf;ncc.html;*.opf;*.xml;*.zip;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.bmp|" +
                              "ข้อความ (*.txt;*.md)|*.txt;*.md;*.markdown|PDF (*.pdf)|*.pdf|EPUB (*.epub)|*.epub|Word (*.docx)|*.docx|" +
                              "DAISY (ncc.html, *.opf, *.zip)|ncc.html;*.opf;*.zip|เว็บเพจ (*.html)|*.html;*.htm;*.xhtml|" +
                              "ภาพสแกน (OCR)|*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.bmp|ทุกไฟล์ (*.*)|*.*",
@@ -64,6 +65,19 @@ namespace ThaiBraille.Studio
                     o.Input = d.FileName;
                     o.Source = d.FileName;
                 }
+            }
+            var ext = Path.GetExtension(o.Input).ToLowerInvariant();
+            if (ext == ".brf" || ext == ".pef")
+            {
+                // braille file → print: written beside the original (or to the temp folder) and opened in the text editor
+                var text = host.BackTranslate(Path.GetFullPath(o.Input));
+                var name = Path.GetFileNameWithoutExtension(o.Input) + " (ตัวพิมพ์).txt";
+                string outPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(o.Input)) ?? "", name);
+                try { File.WriteAllText(outPath, text + Environment.NewLine, new UTF8Encoding(true)); }
+                catch (Exception) { outPath = Path.Combine(Path.GetTempPath(), name); File.WriteAllText(outPath, text + Environment.NewLine, new UTF8Encoding(true)); }
+                if (o.Result != null) Write(o.Result, "file " + outPath);
+                else System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(outPath) { UseShellExecute = true });
+                return 0;
             }
             var snap = new SourceSnapshot
             {
@@ -154,6 +168,12 @@ namespace ThaiBraille.Studio
             File.Delete(html);
             if (imp.Text != "# หัวเรื่อง\nเนื้อความ") throw new Exception("import: " + imp.Text);
             sb.AppendLine("ok  import HTML through the service");
+            var brf = Path.Combine(Path.GetTempPath(), "tbs-selftest-" + Guid.NewGuid().ToString("N") + ".brf");
+            File.WriteAllText(brf, res.Brf, Encoding.ASCII);
+            var back = host.BackTranslate(brf);
+            File.Delete(brf);
+            if (back.Replace("\n", "").Replace(" ", "") != "อักษรเบรลล์ไทยบรรทัดที่สอง") throw new Exception("back-translate: " + back);
+            sb.AppendLine("ok  BRF back to print");
             sb.AppendLine("server " + BrailleHost.FindServer(host.Settings));
             host.ShutdownService();
             return sb.ToString();

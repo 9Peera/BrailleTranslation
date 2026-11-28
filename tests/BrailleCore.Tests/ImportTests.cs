@@ -223,6 +223,24 @@ static class ImportTests
             T.Eq("อักษรเบรลล์ไทย\nอักษรเบรลล์เป็นระบบการเขียน ประดิษฐ์โดยหลุยส์ เบรลล์\nThe quick brown fox", OcrText.FromPlainLines(OcrText.CleanTesseract(raw)));
         });
 
+        t.Test("Tesseract TSV: spaces from box gaps, stray-mark rows and specks dropped, lines joined", () =>
+        {
+            var rows = new List<string> { "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext" };
+            void Line(int block, int line, params (string Text, int Left, int Width, int Height)[] boxes)
+            {
+                int n = 1;
+                foreach (var b in boxes) rows.Add($"5\t1\t{block}\t1\t{line}\t{n++}\t{b.Left}\t100\t{b.Width}\t{b.Height}\t95\t{b.Text}");
+            }
+            // ไทย อักษร: gap 16/20 = 0.8 → space; การ|เห็น 8/20 → none; เห็น|ประ 10/20 = 0.5 → uncertain (joined later)
+            Line(1, 1, ("ไท", 0, 30, 20), ("ย", 32, 14, 20), ("อั", 62, 20, 20), ("กษร", 84, 40, 20), ("การ", 132, 40, 20), ("เห็น", 180, 40, 20));
+            Line(1, 2, ("ประ", 0, 40, 20), ("ดิษฐ์", 44, 50, 20), ("A", 110, 10, 20), ("B", 130, 10, 20));
+            Line(2, 1, ("่", 10, 8, 6), ("ี", 40, 8, 6), ("้", 80, 8, 6));            // stray marks read as a row
+            Line(3, 1, ("6", 0, 8, 9), ("๑", 300, 8, 9));                             // specks
+            Line(4, 1, ("จบ", 0, 30, 20), (".", 31, 4, 4));
+            var text = OcrText.FromTesseractTsv(string.Join("\n", rows));
+            T.Eq("ไทย\u2002อักษรการเห็นประดิษฐ์ A B\nจบ.", text);
+        });
+
         var tesseract = TesseractOcr.Find();
         bool hasThai = false;
         if (tesseract != null)

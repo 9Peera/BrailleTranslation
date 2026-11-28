@@ -36,6 +36,9 @@ CONF_SPEC = {
 	"pageNumbers": "string(default='None')",
 	"spaceWords": "boolean(default=False)",
 	"reviewMarks": "boolean(default=True)",
+	"ocrEngine": "string(default='auto')",
+	"ocrUrl": "string(default='')",
+	"ocrModel": "string(default='')",
 }
 config.conf.spec[CONF_SECTION] = CONF_SPEC
 
@@ -243,6 +246,88 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		# Translators: spoken while translating.
 		ui.message(_("Translating to braille"))
 		self.translate(doc, lambda result: self.show_preview(doc, result))
+
+	@script(
+		# Translators: input gesture description.
+		description=_("Opens a document (PDF, scanned page, EPUB, DAISY, Word, web page) to translate into braille, or a braille file (BRF, PEF) to read as print"),
+		gesture="kb:NVDA+alt+o",
+	)
+	def script_openDocument(self, gesture):
+		wx.CallAfter(self.choose_document)
+
+	def choose_document(self):
+		dlg = wx.FileDialog(
+			gui.mainFrame,
+			# Translators: title of the open-document dialog.
+			_("Open a document or a braille file"),
+			wildcard=logic.OPEN_WILDCARD,
+			style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST,
+		)
+		gui.mainFrame.prePopup()
+		try:
+			ok = dlg.ShowModal() == wx.ID_OK
+			path = dlg.GetPath() if ok else ""
+		finally:
+			dlg.Destroy()
+			gui.mainFrame.postPopup()
+		if path:
+			self.open_document(path)
+
+	def open_document(self, path: str):
+		c = conf()
+		table = c["table"]
+		if logic.is_braille_file(path):
+			# Translators: spoken while a braille file is read back into print.
+			ui.message(_("Reading braille file"))
+
+			def work():
+				return self.client().back_translate(path=path, table=table)
+
+			def done(result):
+				# Translators: title of the window with a back-translated braille file.
+				ui.browseableMessage(result["text"], _("Braille file as print: {name}").format(name=os.path.basename(path)))
+
+			# Translators: reported when back-translation fails.
+			self.run_in_background(work, done, _("Could not read the braille file"))
+			return
+		ocr = {"engine": c["ocrEngine"], "url": c["ocrUrl"], "model": c["ocrModel"]}
+		# Translators: spoken while a document is imported.
+		ui.message(_("Importing document"))
+
+		def work():
+			imp = self.client().import_document(path, ocr)
+			profile = profile_from_config()
+			profile["markdown"] = True
+			return imp, self.client().translate(imp["text"], doc_rules=self.session_rules or None, **profile)
+
+		def done(pair):
+			imp, result = pair
+			if imp.get("warnings"):
+				ui.message(logic.import_summary(imp))
+			doc = SourceDocument(imp["text"], None, None, markdown=True)
+			self.show_preview(doc, result)
+			self.update_ocr_later(ocr)
+
+		# Translators: reported when importing fails.
+		self.run_in_background(work, done, _("Could not import the document"))
+
+	_ocrChecked = False
+
+	def update_ocr_later(self, ocr: dict):
+		"""Once a session, in the background: bring OCR models and the Typhoon prompt up to date (at most daily)."""
+		if GlobalPlugin._ocrChecked:
+			return
+		GlobalPlugin._ocrChecked = True
+
+		def worker():
+			try:
+				params = {"ifDue": True}
+				params.update({k: v for k, v in ocr.items() if v and k in ("url", "model")})
+				self.client().call("ocr.update", params)
+			except Exception:  # noqa: BLE001 - an update check must never disturb the user
+				log.debugWarning("ThaiBraille Studio: OCR update check failed", exc_info=True)
+
+		threading.Thread(target=worker, name="ThaiBrailleStudio-ocr", daemon=True).start()
 
 	# ---------- preview ----------
 	def show_preview(self, doc: SourceDocument, result: dict):

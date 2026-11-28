@@ -260,3 +260,26 @@ def validate_word(word: str) -> str:
 	if any(ch.isspace() for ch in w):
 		raise ValueError("a correction must be a single word")
 	return w
+
+
+# ---------- documents and braille files ----------
+BRAILLE_EXTENSIONS = (".brf", ".pef")
+DOCUMENT_EXTENSIONS = (".pdf", ".epub", ".docx", ".html", ".htm", ".xhtml", ".md", ".txt", ".opf", ".xml", ".zip",
+	".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp")
+OPEN_WILDCARD = (
+	"Documents|*.pdf;*.epub;*.docx;*.html;*.htm;*.xhtml;*.md;*.txt;ncc.html;*.opf;*.xml;*.zip;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.bmp|"
+	"Braille (BRF, PEF)|*.brf;*.pef|All files|*.*"
+)
+
+
+def is_braille_file(path: str) -> bool:
+	return path.lower().endswith(BRAILLE_EXTENSIONS)
+
+
+def import_summary(imp: dict) -> str:
+	"""Short spoken summary of an import: format, pages read with OCR, and the first warnings."""
+	parts = [imp.get("format", "")]
+	if imp.get("ocrPages"):
+		parts.append(f"OCR {len(imp['ocrPages'])}")
+	parts.extend(imp.get("warnings", [])[:2])
+	return ". ".join(p for p in parts if p)

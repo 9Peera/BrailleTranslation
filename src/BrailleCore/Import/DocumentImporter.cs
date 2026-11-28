@@ -73,6 +73,17 @@ public static class DocumentImporter
         return doc;
     }
 
+    private static readonly Lazy<ThaiRepair> Repairer = new(() => new ThaiRepair(ThaiBraille.Core.Segmentation.ThaiSegmenter.LoadDefault()));
+
+    /// <summary>OCR and PDF text: fixes Thai spaces and floating marks (see ThaiRepair).</summary>
+    private static string Repair(string text, ImportedDocument doc, ImportOptions o)
+    {
+        if (!o.RepairThai || text.Length == 0) return text;
+        var r = Repairer.Value.Repair(text, singleSpacesUncertain: false, keepUncertainAtWordBoundary: false);
+        doc.SpacesRemoved += r.SpacesRemoved; doc.MarksMoved += r.MarksMoved; doc.MarksDropped += r.MarksDropped;
+        return r.Text;
+    }
+
     private static string PlainText(byte[] bytes) => HtmlText.Decode(bytes).Replace("\r\n", "\n").Replace('\r', '\n');
 
     private static string Mime(string ext) => ext switch
@@ -86,7 +97,7 @@ public static class DocumentImporter
         var doc = new ImportedDocument { Format = "Image", Title = name, PageCount = 1 };
         if (o.Ocr == null) { doc.Warnings.Add("ไฟล์ภาพต้องใช้ OCR — เลือกเครื่องมือ OCR ในหน้าตั้งค่า"); doc.UnreadPages.Add(1); return doc; }
         o.Progress?.Invoke("OCR: " + Path.GetFileName(path));
-        doc.Text = o.Ocr.Recognize(File.ReadAllBytes(path), Mime(ext), o.Cancel);
+        doc.Text = Repair(o.Ocr.Recognize(File.ReadAllBytes(path), Mime(ext), o.Cancel), doc, o);
         doc.OcrPages.Add(1);
         doc.Format = "Image (OCR: " + o.Ocr.Name + ")";
         return doc;
@@ -138,6 +149,7 @@ public static class DocumentImporter
             }
             else if (needOcr && text.Trim().Length > 0)
                 doc.Warnings.Add($"หน้า {page.Number}: ข้อความในไฟล์อาจผิดเพี้ยน (ฟอนต์ไม่มีข้อมูล Unicode)");
+            text = Repair(text, doc, o);
             if (text.Trim().Length > 0) sb.Append(text.Trim()).Append('\n');
         }
         if (doc.UnreadPages.Count > 0 && o.Ocr == null)

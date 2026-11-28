@@ -30,10 +30,11 @@ namespace ThaiBraille.WordAddin.UI
         private readonly TextBox _ocrKey = new TextBox { Width = 360, UseSystemPasswordChar = true };
         private readonly TextBox _tesseract = new TextBox { Width = 360 };
         private bool _keyChanged;
+        private readonly CheckBox _autoOcr = new CheckBox { Text = "ตรวจและอัปเดต OCR อัตโนมัติวันละครั้ง (&U)", AutoSize = true };
 
         public AddinSettings Result { get; private set; }
 
-        public SettingsForm(AddinSettings s)
+        public SettingsForm(AddinSettings s, Func<string> updateOcrNow = null)
         {
             Text = "ตั้งค่า Thai Braille Studio";
             Font = new Font("Tahoma", 10f);
@@ -94,6 +95,18 @@ namespace ThaiBraille.WordAddin.UI
             Row(t, "Typhoon: โมเดล (ว่าง = typhoon-ocr)", _ocrModel);
             Row(t, "Typhoon: API key (&K)", _ocrKey);
             Row(t, "Tesseract: tesseract.exe (ว่าง = อัตโนมัติ)", _tesseract);
+            _autoOcr.Checked = s.AutoUpdateOcr;
+            Row(t, "", _autoOcr);
+            if (updateOcrNow != null)
+            {
+                var now = new Button { Text = "อัปเดต OCR ตอนนี้", AutoSize = true };
+                now.Click += (o, e) =>
+                {
+                    try { MessageBox.Show(this, updateOcrNow(), Text, MessageBoxButtons.OK, MessageBoxIcon.Information); }
+                    catch (Exception ex) { MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                };
+                Row(t, "", now);
+            }
             var ocrHint = new Label
             {
                 AutoSize = true, MaximumSize = new Size(620, 0), ForeColor = SystemColors.GrayText,
@@ -142,7 +155,7 @@ namespace ThaiBraille.WordAddin.UI
                 EmbosserId = SelectedModel.Id, EmbosserPaper = _embPaper.SelectedItem is EmbosserPaper ep ? ep.Id : "",
                 Duplex = _duplex.Checked && SelectedModel.Duplex,
                 OcrEngine = AddinSettings.OcrEngines[Math.Max(0, _ocr.SelectedIndex)], OcrUrl = _ocrUrl.Text.Trim(),
-                OcrModel = _ocrModel.Text.Trim(), TesseractPath = _tesseract.Text.Trim(),
+                OcrModel = _ocrModel.Text.Trim(), TesseractPath = _tesseract.Text.Trim(), AutoUpdateOcr = _autoOcr.Checked,
             };
         }
 

@@ -19,6 +19,7 @@ public static unsafe class Louis
     private static readonly object Gate = new();
     private static IntPtr _lib;
     private static delegate* unmanaged[Cdecl]<byte*, void*, int*, void*, int*, ushort*, byte*, int*, int*, int*, int, int> _translate;
+    private static delegate* unmanaged[Cdecl]<byte*, void*, int*, void*, int*, ushort*, byte*, int*, int*, int*, int, int> _back;
     private static delegate* unmanaged[Cdecl]<byte*> _version;
     private static delegate* unmanaged[Cdecl]<int> _charSize;
     private static delegate* unmanaged[Cdecl]<void> _free;
@@ -31,6 +32,7 @@ public static unsafe class Louis
             NativeLoader.PlatformNames("liblouis.dll", new[] { "liblouis.so.20", "liblouis.so" }, "liblouis.dylib"),
             "TBS_LIBLOUIS");
         _translate = (delegate* unmanaged[Cdecl]<byte*, void*, int*, void*, int*, ushort*, byte*, int*, int*, int*, int, int>)NativeLoader.Export(_lib, "lou_translate");
+        _back = (delegate* unmanaged[Cdecl]<byte*, void*, int*, void*, int*, ushort*, byte*, int*, int*, int*, int, int>)NativeLoader.Export(_lib, "lou_backTranslate");
         _version = (delegate* unmanaged[Cdecl]<byte*>)NativeLoader.Export(_lib, "lou_version");
         _charSize = (delegate* unmanaged[Cdecl]<int>)NativeLoader.Export(_lib, "lou_charSize");
         _free = (delegate* unmanaged[Cdecl]<void>)NativeLoader.Export(_lib, "lou_free");
@@ -110,6 +112,39 @@ public static unsafe class Louis
                     for (int i = start; i < end; i++) outPosUtf16[i] = outputPos[u];
                 }
                 return new LouisResult(sb.ToString(), inPosUtf16, outPosUtf16);
+            }
+            throw new InvalidOperationException("liblouis output exceeded buffer limits.");
+        }
+    }
+
+    /// <summary>Braille (Unicode cells U+2800–U+28FF) back to print text with liblouis lou_backTranslate.</summary>
+    public static string BackTranslate(string tableList, string cells, int mode = ModeDotsIO | ModeUcBrl)
+    {
+        lock (Gate)
+        {
+            Ensure();
+            if (cells.Length == 0) return "";
+            int inLen = cells.Length;
+            byte[] inBuf = _widechar == 2
+                ? MemoryMarshal.AsBytes(cells.AsSpan()).ToArray()
+                : MemoryMarshal.AsBytes(cells.Select(c => (int)c).ToArray().AsSpan()).ToArray();
+            var tables = Encoding.UTF8.GetBytes(tableList + "\0");
+            int capacity = inLen * 6 + 64;
+            for (int attempt = 0; attempt < 4; attempt++, capacity *= 2)
+            {
+                var outBuf = new byte[capacity * _widechar];
+                int inl = inLen, outl = capacity, ok;
+                fixed (byte* t = tables) fixed (byte* ib = inBuf) fixed (byte* ob = outBuf)
+                    ok = _back(t, ib, &inl, ob, &outl, null, null, null, null, null, mode);
+                if (ok == 0) throw new InvalidOperationException($"liblouis could not back-translate with tables '{tableList}'.");
+                if (inl < inLen && outl >= capacity) continue;
+                var sb = new StringBuilder(outl);
+                for (int k = 0; k < outl; k++)
+                {
+                    int cp = _widechar == 2 ? BitConverter.ToUInt16(outBuf, k * 2) : BitConverter.ToInt32(outBuf, k * 4);
+                    if (cp > 0xFFFF) sb.Append(char.ConvertFromUtf32(cp)); else sb.Append((char)cp);
+                }
+                return sb.ToString();
             }
             throw new InvalidOperationException("liblouis output exceeded buffer limits.");
         }

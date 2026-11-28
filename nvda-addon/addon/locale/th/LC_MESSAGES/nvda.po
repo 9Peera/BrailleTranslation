@@ -167,3 +167,24 @@ msgstr "เลือก... (&B)"
 
 msgid "BrailleCore program"
 msgstr "โปรแกรม BrailleCore"
+
+msgid "Opens a document (PDF, scanned page, EPUB, DAISY, Word, web page) to translate into braille, or a braille file (BRF, PEF) to read as print"
+msgstr "เปิดเอกสาร (PDF, หน้าสแกน, EPUB, DAISY, Word, เว็บเพจ) เพื่อแปลเป็นอักษรเบรลล์ หรือเปิดไฟล์อักษรเบรลล์ (BRF, PEF) เพื่ออ่านเป็นตัวพิมพ์"
+
+msgid "Open a document or a braille file"
+msgstr "เปิดเอกสารหรือไฟล์อักษรเบรลล์"
+
+msgid "Reading braille file"
+msgstr "กำลังอ่านไฟล์อักษรเบรลล์"
+
+msgid "Braille file as print: {name}"
+msgstr "ไฟล์อักษรเบรลล์เป็นตัวพิมพ์: {name}"
+
+msgid "Could not read the braille file"
+msgstr "อ่านไฟล์อักษรเบรลล์ไม่ได้"
+
+msgid "Importing document"
+msgstr "กำลังนำเข้าเอกสาร"
+
+msgid "Could not import the document"
+msgstr "นำเข้าเอกสารไม่ได้"

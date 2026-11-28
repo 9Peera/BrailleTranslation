@@ -23,6 +23,7 @@ public static class DataPaths
     }
 
     public static string Dict(string file) => Path.Combine(Root, "dict", file);
+    public static string Corpus(string file) => Path.Combine(Root, "corpus", file);
     public static string Tables => Path.Combine(Root, "tables");
     public static string Table(string file) => Path.Combine(Tables, file);
 }

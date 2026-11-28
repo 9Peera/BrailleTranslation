@@ -91,6 +91,9 @@ public sealed class CoreService : IDisposable
                 "info" => Info(),
                 "segment" => Segment(p),
                 "import" => Import(p),
+                "ocr.update" => OcrUpdate(p),
+                "text.repair" => TextRepair(p),
+                "backtranslate" => BackTranslate(p),
                 "translate" => Translate(p),
                 "rules.add" => RulesAdd(p),
                 "rules.list" => RulesList(p),
@@ -163,6 +166,45 @@ public sealed class CoreService : IDisposable
             ["ocrPages"] = new JsonArray(doc.OcrPages.Select(n => (JsonNode)n).ToArray()),
             ["unreadPages"] = new JsonArray(doc.UnreadPages.Select(n => (JsonNode)n).ToArray()),
         };
+    }
+
+    /// <summary>ocr.update {url?, apiKey?, model?, tesseract?} → {updated[], current[], notices[], errors[], manifest}</summary>
+    private JsonNode OcrUpdate(JsonObject p)
+    {
+        string? S(string k) => p[k]?.GetValue<string>();
+        if ((p["ifDue"]?.GetValue<bool>() ?? false) && !ThaiBraille.Core.Import.Ocr.OcrUpdater.Due(TimeSpan.FromDays(1)))
+            return new JsonObject { ["skipped"] = true };
+        var r = ThaiBraille.Core.Import.Ocr.OcrUpdater.Update(new ThaiBraille.Core.Import.Ocr.OcrUpdater.Options
+        {
+            TyphoonUrl = S("url"), TyphoonKey = S("apiKey"), TyphoonModel = S("model"), TesseractPath = S("tesseract"),
+            Offline = p["offline"]?.GetValue<bool>() ?? false,
+        });
+        JsonArray A(IEnumerable<string> xs) => new(xs.Select(x => (JsonNode)x).ToArray());
+        return new JsonObject { ["updated"] = A(r.Updated), ["current"] = A(r.Current), ["notices"] = A(r.Notices), ["errors"] = A(r.Errors), ["manifest"] = r.ManifestSource };
+    }
+
+    private static readonly string[] AllowedTables = { "th-g0.utb", "th-g1.utb", "th-g2.ctb" };
+
+    /// <summary>backtranslate {cells | path, table?} → {text} (Markdown headings when reading a file).</summary>
+    private JsonNode BackTranslate(JsonObject p)
+    {
+        var table = p["table"]?.GetValue<string>() ?? "th-g1.utb";
+        if (!AllowedTables.Contains(table)) throw new ArgumentException("table: " + string.Join(", ", AllowedTables));
+        var bt = ThaiBraille.Core.Translation.BackTranslator.For(table, ThaiSegmenter.LoadDefault());
+        var path = p["path"]?.GetValue<string>();
+        string text = path != null
+            ? (File.Exists(path) ? ThaiBraille.Core.Output.BrailleReader.BackTranslateFile(path, bt) : throw new ArgumentException("ไม่พบไฟล์: " + path))
+            : bt.Decode(Str(p, "cells"));
+        return new JsonObject { ["text"] = text };
+    }
+
+    private static readonly Lazy<ThaiBraille.Core.Text.ThaiRepair> Repairer = new(() => new ThaiBraille.Core.Text.ThaiRepair(ThaiSegmenter.LoadDefault()));
+
+    /// <summary>text.repair {text, ocr?} → {text, spacesRemoved, marksMoved, marksDropped}</summary>
+    private JsonNode TextRepair(JsonObject p)
+    {
+        var r = Repairer.Value.Repair(Str(p, "text"), p["ocr"]?.GetValue<bool>() ?? false);
+        return new JsonObject { ["text"] = r.Text, ["spacesRemoved"] = r.SpacesRemoved, ["marksMoved"] = r.MarksMoved, ["marksDropped"] = r.MarksDropped };
     }
 
     private JsonNode Segment(JsonObject p)

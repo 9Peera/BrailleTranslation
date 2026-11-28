@@ -14,6 +14,8 @@ public sealed class ImportedDocument
     public List<int> OcrPages { get; } = new();
     public List<int> UnreadPages { get; } = new();
     public int PageCount { get; set; }
+    /// <summary>Thai repairs made to OCR/PDF text: spaces removed, marks moved, floating marks dropped.</summary>
+    public int SpacesRemoved, MarksMoved, MarksDropped;
 }
 
 public sealed class ImportOptions
@@ -23,6 +25,8 @@ public sealed class ImportOptions
     /// <summary>Run OCR on every PDF page, even pages with text (for PDFs whose text layer is garbled).</summary>
     public bool ForceOcr { get; set; }
     public Action<string>? Progress { get; set; }
+    /// <summary>Repair Thai spacing and floating marks in OCR and PDF text (default on).</summary>
+    public bool RepairThai { get; set; } = true;
     public CancellationToken Cancel { get; set; }
 }
 

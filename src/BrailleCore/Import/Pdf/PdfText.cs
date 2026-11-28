@@ -132,7 +132,8 @@ public sealed class PdfPageReader
                             else if (x is double adj)
                             {
                                 double dx = -adj / 1000.0 * st.Size * st.Th;
-                                if (adj < -250 && Runs.Count > 0) Runs[^1].Text += " ";   // a kerning gap wide enough to be a space
+                                if (adj < -250 && Runs.Count > 0)   // a kerning gap wide enough to be a space (narrow ones: maybe)
+                                    Runs[^1].Text += adj < -450 ? " " : ThaiBraille.Core.Text.ThaiRepair.Uncertain.ToString();
                                 tm = M.Mul(new M { A = 1, D = 1, E = dx }, tm);
                             }
                         }
@@ -212,7 +213,7 @@ public static class PdfLayout
         foreach (var r in runs)
         {
             var text = r.Text.Replace(' ', ' ');
-            if (text.Trim().Length == 0 && cur != null) { if (cur.Text.Length > 0 && cur.Text[^1] != ' ') cur.Text.Append(' '); lastEnd = r.EndX; continue; }
+            if (text.Trim().Length == 0 && text.IndexOf(ThaiBraille.Core.Text.ThaiRepair.Uncertain) < 0 && cur != null) { if (cur.Text.Length > 0 && cur.Text[^1] != ' ') cur.Text.Append(' '); lastEnd = r.EndX; continue; }
             bool newLine = cur == null || Math.Abs(r.Y - cur.Y) > Math.Max(cur.Size, r.Size) * 0.5;
             if (newLine && cur != null && text.Length > 0 && IsMark(text[0]) && Math.Abs(r.Y - cur.Y) < Math.Max(cur.Size, r.Size) * 1.2)
                 newLine = false;   // a tone mark or vowel placed above/below its consonant
@@ -224,7 +225,9 @@ public static class PdfLayout
             else if (cur!.Text.Length > 0 && cur.Text[^1] != ' ' && text.Length > 0 && !IsMark(text[0]) && text[0] != ' ')
             {
                 double gap = r.X - lastEnd;
-                if (gap > r.Size * 0.22 || gap < -r.Size * 2) cur.Text.Append(' ');
+                // a gap between glyph runs: wide = a space, narrow = maybe (ThaiRepair decides with the dictionary)
+                if (gap > r.Size * 0.45 || gap < -r.Size * 2) cur.Text.Append(' ');
+                else if (gap > r.Size * 0.22) cur.Text.Append(ThaiBraille.Core.Text.ThaiRepair.Uncertain);
             }
             cur.Text.Append(text);
             cur.MaxSize = Math.Max(cur.MaxSize, r.Size);
@@ -299,7 +302,8 @@ public static class PdfLayout
         var sb = new StringBuilder(s.Length); bool space = false;
         foreach (var c in s)
         {
-            if (char.IsWhiteSpace(c)) { space = sb.Length > 0; continue; }
+            if (c == ThaiBraille.Core.Text.ThaiRepair.Uncertain) { if (!space && sb.Length > 0 && sb[^1] != c) sb.Append(c); continue; }
+            if (char.IsWhiteSpace(c)) { if (sb.Length > 0 && sb[^1] == ThaiBraille.Core.Text.ThaiRepair.Uncertain) sb.Length--; space = sb.Length > 0; continue; }
             if (space) { sb.Append(' '); space = false; }
             sb.Append(c);
         }
