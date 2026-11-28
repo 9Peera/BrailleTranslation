@@ -29,13 +29,38 @@ public sealed class TyphoonOcr : IOcrEngine
     {
         _url = (string.IsNullOrWhiteSpace(url) ? DefaultUrl : url!).TrimEnd('/');
         _model = !string.IsNullOrWhiteSpace(model) ? model! : OcrUpdater.ChosenModel(url) ?? DefaultModel;
-        _key = apiKey ?? Environment.GetEnvironmentVariable("TYPHOON_OCR_API_KEY") ?? Environment.GetEnvironmentVariable("TYPHOON_API_KEY") ?? "";
+        _key = ResolveKey(apiKey);
         _figureLanguage = figureLanguage == "English" ? "English" : "Thai";
         if (_url.StartsWith(DefaultUrl, StringComparison.OrdinalIgnoreCase) && _key.Length == 0)
             throw new InvalidOperationException("Typhoon OCR ต้องใช้ API key จาก opentyphoon.ai (ตั้งในหน้าตั้งค่า หรือ TYPHOON_API_KEY)");
     }
 
     public string Name => "Typhoon OCR (" + _model + ")";
+
+    /// <summary>Key given here, else TYPHOON_OCR_API_KEY / TYPHOON_API_KEY, else the one saved in the settings.</summary>
+    public static string ResolveKey(string? apiKey)
+    {
+        if (!string.IsNullOrWhiteSpace(apiKey)) return apiKey!.Trim();
+        var env = Environment.GetEnvironmentVariable("TYPHOON_OCR_API_KEY") ?? Environment.GetEnvironmentVariable("TYPHOON_API_KEY");
+        if (!string.IsNullOrWhiteSpace(env)) return env.Trim();
+        return SecretStore.LoadTyphoonKey() ?? "";
+    }
+
+    // The free tier allows 20 OCR requests a minute: pages are sent at most one every 3.1 s, and a "too many
+    // requests" or "busy" answer is retried after the wait the server asks for (or 5, 10, 20, 40 s).
+    private static readonly object Pace = new();
+    private static DateTime _last = DateTime.MinValue;
+    public static TimeSpan MinInterval = TimeSpan.FromSeconds(3.1);
+
+    private static void WaitTurn(CancellationToken cancel)
+    {
+        lock (Pace)
+        {
+            var wait = _last + MinInterval - DateTime.UtcNow;
+            if (wait > TimeSpan.Zero) Task.Delay(wait, cancel).Wait(cancel);
+            _last = DateTime.UtcNow;
+        }
+    }
 
     /// <summary>The current prompt: the one OcrUpdater downloaded and verified, else the copy built in.</summary>
     public static string Prompt(string figureLanguage) => (OcrUpdater.VerifiedPrompt() ?? EmbeddedPrompt()).Replace("{figure_language}", figureLanguage);
@@ -66,15 +91,34 @@ public sealed class TyphoonOcr : IOcrEngine
                     new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = "data:" + mime + ";base64," + Convert.ToBase64String(image) } }),
             }),
         };
-        using var req = new HttpRequestMessage(HttpMethod.Post, _url + "/chat/completions")
+        var payload = body.ToJsonString();
+        string json = "";
+        for (int attempt = 0; ; attempt++)
         {
-            Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
-        };
-        if (_key.Length > 0) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _key);
-        using var resp = Http.Send(req, cancel);
-        var json = resp.Content.ReadAsStringAsync(cancel).GetAwaiter().GetResult();
-        if (!resp.IsSuccessStatusCode)
-            throw new InvalidOperationException($"Typhoon OCR ตอบกลับ {(int)resp.StatusCode}: {Short(json)}");
+            if (_url.StartsWith(DefaultUrl, StringComparison.OrdinalIgnoreCase)) WaitTurn(cancel);
+            using var req = new HttpRequestMessage(HttpMethod.Post, _url + "/chat/completions")
+            {
+                Content = new StringContent(payload, Encoding.UTF8, "application/json"),
+            };
+            if (_key.Length > 0) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _key);
+            using var resp = Http.Send(req, cancel);
+            json = resp.Content.ReadAsStringAsync(cancel).GetAwaiter().GetResult();
+            int code = (int)resp.StatusCode;
+            if (resp.IsSuccessStatusCode) break;
+            if ((code == 429 || code == 502 || code == 503 || code == 504) && attempt < 4)
+            {
+                var delay = resp.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(5 << attempt);
+                Task.Delay(delay, cancel).Wait(cancel);
+                continue;
+            }
+            throw new InvalidOperationException(code switch
+            {
+                401 or 403 => "Typhoon OCR ไม่รับ API key นี้ (" + code + ") — ตรวจว่าคัดลอก key ครบ และยังไม่ถูกลบที่ playground.opentyphoon.ai",
+                404 => $"Typhoon OCR ไม่รู้จักโมเดล \"{_model}\" หรือที่อยู่เซิร์ฟเวอร์ (404) — กด \"ทดสอบการเชื่อมต่อ\" เพื่อดูโมเดลที่ใช้ได้",
+                429 => "Typhoon OCR: ส่งคำขอถี่เกินโควตา (429) — รอสักครู่แล้วลองใหม่",
+                _ => $"Typhoon OCR ตอบกลับ {code}: {Short(json)}",
+            });
+        }
         var content = JsonNode.Parse(json)?["choices"]?[0]?["message"]?["content"]?.GetValue<string>() ?? "";
         return OcrText.FromMarkdown(content);
     }
@@ -358,8 +402,7 @@ public static class OcrFactory
         string? tesseractPath = null, string? langs = null)
     {
         kind = (kind ?? "auto").Trim().ToLowerInvariant();
-        bool hasKey = !string.IsNullOrEmpty(apiKey) || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TYPHOON_OCR_API_KEY"))
-                      || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TYPHOON_API_KEY"));
+        bool hasKey = TyphoonOcr.ResolveKey(apiKey).Length > 0;
         bool localUrl = !string.IsNullOrWhiteSpace(url) && !url!.StartsWith(TyphoonOcr.DefaultUrl, StringComparison.OrdinalIgnoreCase);
         switch (kind)
         {

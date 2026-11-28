@@ -41,6 +41,7 @@
     },
     "models": {
       "api": [
+        "typhoon-ocr-v1.5",
         "typhoon-ocr",
         "typhoon-ocr-preview"
       ],

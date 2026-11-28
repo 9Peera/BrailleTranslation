@@ -103,6 +103,39 @@ public static class OcrUpdater
 
     private static string Key(string? url) => string.IsNullOrWhiteSpace(url) ? TyphoonOcr.DefaultUrl : url!.TrimEnd('/');
 
+    /// <summary>
+    /// Checks a Typhoon connection without OCR'ing anything: the key is accepted and the server lists its models.
+    /// Returns (ok, message, models).
+    /// </summary>
+    public static (bool Ok, string Message, List<string> Models) TestTyphoon(string? url, string? apiKey, string? model)
+    {
+        var baseUrl = Key(url);
+        var key = TyphoonOcr.ResolveKey(apiKey);
+        bool hosted = baseUrl.StartsWith(TyphoonOcr.DefaultUrl, StringComparison.OrdinalIgnoreCase);
+        if (hosted && key.Length == 0) return (false, "ยังไม่ได้ใส่ API key ของ opentyphoon.ai", new List<string>());
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, baseUrl + "/models");
+            if (key.Length > 0) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            using var resp = Http.Send(req, cts.Token);
+            var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            int code = (int)resp.StatusCode;
+            if (code == 401 || code == 403) return (false, $"เซิร์ฟเวอร์ไม่รับ API key นี้ ({code}) — คัดลอก key ใหม่จาก playground.opentyphoon.ai", new List<string>());
+            if (!resp.IsSuccessStatusCode) return (false, $"เซิร์ฟเวอร์ตอบกลับ {code}", new List<string>());
+            var ids = (JsonNode.Parse(body)?["data"] as JsonArray)?.Select(x => x?["id"]?.GetValue<string>()).Where(x => x != null).Cast<string>().ToList() ?? new List<string>();
+            var ocr = ids.Where(i => i.Contains("ocr", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (ocr.Count == 0) return (false, "เชื่อมต่อได้ แต่เซิร์ฟเวอร์นี้ไม่มีโมเดล OCR (มี: " + string.Join(", ", ids.Take(6)) + ")", ids);
+            var use = !string.IsNullOrWhiteSpace(model) && ids.Contains(model!) ? model! : ocr[0];
+            var note = !string.IsNullOrWhiteSpace(model) && !ids.Contains(model!) ? $" (ไม่มีโมเดล \"{model}\" จะใช้ {use} แทน)" : "";
+            return (true, $"เชื่อมต่อ Typhoon OCR ได้ — โมเดลที่ใช้ได้: {string.Join(", ", ocr)}{note}", ids);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException)
+        {
+            return (false, "ติดต่อเซิร์ฟเวอร์ไม่ได้: " + ex.GetBaseException().Message + " — ตรวจอินเทอร์เน็ต หรือที่อยู่เซิร์ฟเวอร์", new List<string>());
+        }
+    }
+
     // ------------------------------------------------------------------ manifest
 
     public static JsonObject BundledManifest() =>
@@ -234,7 +267,7 @@ public static class OcrUpdater
     private static void TyphoonModels(JsonObject m, JsonObject state, Report r, Options o, CancellationToken cancel)
     {
         bool hosted = string.IsNullOrWhiteSpace(o.TyphoonUrl) || o.TyphoonUrl!.StartsWith(TyphoonOcr.DefaultUrl, StringComparison.OrdinalIgnoreCase);
-        var key = o.TyphoonKey ?? Environment.GetEnvironmentVariable("TYPHOON_OCR_API_KEY") ?? Environment.GetEnvironmentVariable("TYPHOON_API_KEY");
+        var key = TyphoonOcr.ResolveKey(o.TyphoonKey);
         if (o.Offline || (hosted && string.IsNullOrEmpty(key))) return;   // Typhoon not set up
         var baseUrl = Key(o.TyphoonUrl);
         var prefer = (m["typhoon"]?["models"]?[hosted ? "api" : "ollama"] as JsonArray)?.Select(x => x!.GetValue<string>()).ToList() ?? new List<string>();

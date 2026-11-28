@@ -188,3 +188,36 @@ msgstr "กำลังนำเข้าเอกสาร"
 
 msgid "Could not import the document"
 msgstr "นำเข้าเอกสารไม่ได้"
+
+msgid "&OCR for scanned PDFs and images"
+msgstr "&OCR สำหรับ PDF สแกนและภาพ"
+
+msgid "automatic (Typhoon when set up, otherwise Tesseract)"
+msgstr "อัตโนมัติ (Typhoon ถ้าตั้งค่าไว้ ไม่เช่นนั้น Tesseract)"
+
+msgid "Typhoon OCR"
+msgstr "Typhoon OCR"
+
+msgid "Tesseract (offline)"
+msgstr "Tesseract (ออฟไลน์)"
+
+msgid "no OCR"
+msgstr "ไม่ใช้ OCR"
+
+msgid "Typhoon server (empty = api.opentyphoon.ai)"
+msgstr "เซิร์ฟเวอร์ Typhoon (ว่าง = api.opentyphoon.ai)"
+
+msgid "Typhoon model (empty = automatic)"
+msgstr "โมเดล Typhoon (ว่าง = เลือกอัตโนมัติ)"
+
+msgid "Typhoon API &key (empty = keep the saved key)"
+msgstr "API &key ของ Typhoon (ว่าง = ใช้ key ที่บันทึกไว้)"
+
+msgid "&Test the Typhoon connection"
+msgstr "&ทดสอบการเชื่อมต่อ Typhoon"
+
+msgid "How to connect Typhoon OCR (&guide)"
+msgstr "วิธีเชื่อมต่อ Typhoon OCR (&คู่มือ)"
+
+msgid "Get an API key (playground.opentyphoon.ai)"
+msgstr "ขอ API key (playground.opentyphoon.ai)"

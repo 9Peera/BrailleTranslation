@@ -92,6 +92,8 @@ public sealed class CoreService : IDisposable
                 "segment" => Segment(p),
                 "import" => Import(p),
                 "ocr.update" => OcrUpdate(p),
+                "ocr.test" => OcrTest(p),
+                "ocr.setKey" => OcrSetKey(p),
                 "text.repair" => TextRepair(p),
                 "backtranslate" => BackTranslate(p),
                 "translate" => Translate(p),
@@ -196,6 +198,21 @@ public sealed class CoreService : IDisposable
             ? (File.Exists(path) ? ThaiBraille.Core.Output.BrailleReader.BackTranslateFile(path, bt) : throw new ArgumentException("ไม่พบไฟล์: " + path))
             : bt.Decode(Str(p, "cells"));
         return new JsonObject { ["text"] = text };
+    }
+
+    /// <summary>ocr.test {url?, apiKey?, model?} → {ok, message, models[]} (the saved key is used when apiKey is absent).</summary>
+    private JsonNode OcrTest(JsonObject p)
+    {
+        var (ok, msg, models) = ThaiBraille.Core.Import.Ocr.OcrUpdater.TestTyphoon(p["url"]?.GetValue<string>(), p["apiKey"]?.GetValue<string>(), p["model"]?.GetValue<string>());
+        return new JsonObject { ["ok"] = ok, ["message"] = msg, ["models"] = new JsonArray(models.Select(m => (JsonNode)m).ToArray()) };
+    }
+
+    /// <summary>ocr.setKey {key} — saves the Typhoon API key for every program (empty removes it) → {saved}.</summary>
+    private JsonNode OcrSetKey(JsonObject p)
+    {
+        var key = p["key"]?.GetValue<string>() ?? "";
+        ThaiBraille.Core.Import.Ocr.SecretStore.SaveTyphoonKey(key);
+        return new JsonObject { ["saved"] = key.Trim().Length > 0 };
     }
 
     private static readonly Lazy<ThaiBraille.Core.Text.ThaiRepair> Repairer = new(() => new ThaiBraille.Core.Text.ThaiRepair(ThaiSegmenter.LoadDefault()));

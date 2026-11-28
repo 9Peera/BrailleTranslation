@@ -212,6 +212,15 @@ namespace ThaiBraille.WordAddin
             t.Start();
         }
 
+        /// <summary>Checks a Typhoon connection with the values in the settings dialog (key null = the saved one).</summary>
+        public string TestOcr(string url, string key, string model)
+        {
+            var old = Cursor.Current;
+            Cursor.Current = Cursors.WaitCursor;
+            try { var r = WithService(c => c.TestOcr(url, key, model)); return (r.Key ? "✓ " : "✗ ") + r.Value; }
+            finally { Cursor.Current = old; }
+        }
+
         /// <summary>Runs the OCR update now and describes the result.</summary>
         public string UpdateOcrNow()
         {
@@ -313,7 +322,7 @@ namespace ThaiBraille.WordAddin
 
         public void ShowSettings(IWin32Window owner)
         {
-            using (var f = new SettingsForm(_settings, UpdateOcrNow))
+            using (var f = new SettingsForm(_settings, UpdateOcrNow, TestOcr))
             {
                 if (f.ShowDialog(owner) != DialogResult.OK) return;
                 var old = _settings.ServerPath;

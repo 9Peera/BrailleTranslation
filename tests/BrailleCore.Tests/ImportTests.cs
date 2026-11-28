@@ -47,6 +47,41 @@ static class ImportTests
 
     public static void Run(T t)
     {
+        t.Test("Typhoon API key: saved once, found by every program, test reports a missing key", () =>
+        {
+            var home = Path.Combine(Path.GetTempPath(), "tbs-key-" + Guid.NewGuid().ToString("N"));
+            var oldHome = Environment.GetEnvironmentVariable("TBS_OCR_HOME");
+            var oldEnv = Environment.GetEnvironmentVariable("TYPHOON_API_KEY");
+            var oldEnv2 = Environment.GetEnvironmentVariable("TYPHOON_OCR_API_KEY");
+            Environment.SetEnvironmentVariable("TBS_OCR_HOME", home);
+            Environment.SetEnvironmentVariable("TYPHOON_API_KEY", null);
+            Environment.SetEnvironmentVariable("TYPHOON_OCR_API_KEY", null);
+            try
+            {
+                if (!OperatingSystem.IsWindows())   // Windows uses the user's registry; not touched in tests
+                {
+                    T.Eq("", ThaiBraille.Core.Import.Ocr.TyphoonOcr.ResolveKey(null));
+                    var (ok, msg, _) = ThaiBraille.Core.Import.Ocr.OcrUpdater.TestTyphoon(null, null, null);
+                    T.True(!ok && msg.Contains("API key"), msg);
+                    ThaiBraille.Core.Import.Ocr.SecretStore.SaveTyphoonKey("  sk-test-123 ");
+                    T.Eq("sk-test-123", ThaiBraille.Core.Import.Ocr.TyphoonOcr.ResolveKey(null));
+                    T.Eq("explicit", ThaiBraille.Core.Import.Ocr.TyphoonOcr.ResolveKey("explicit"));
+                    Environment.SetEnvironmentVariable("TYPHOON_API_KEY", "from-env");
+                    T.Eq("from-env", ThaiBraille.Core.Import.Ocr.TyphoonOcr.ResolveKey(null));
+                    Environment.SetEnvironmentVariable("TYPHOON_API_KEY", null);
+                    ThaiBraille.Core.Import.Ocr.SecretStore.SaveTyphoonKey("");
+                    T.True(!ThaiBraille.Core.Import.Ocr.SecretStore.HasTyphoonKey, "key cleared");
+                }
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("TBS_OCR_HOME", oldHome);
+                Environment.SetEnvironmentVariable("TYPHOON_API_KEY", oldEnv);
+                Environment.SetEnvironmentVariable("TYPHOON_OCR_API_KEY", oldEnv2);
+                try { Directory.Delete(home, true); } catch { }
+            }
+        });
+
         t.Test("import HTML: headings, paragraphs, skipped script/nav/page numbers, alt text, TIS-620", () =>
         {
             ExpectSample(DocumentImporter.Import(Fixture("sample.html")));

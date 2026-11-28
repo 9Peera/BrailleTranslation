@@ -34,7 +34,7 @@ namespace ThaiBraille.WordAddin.UI
 
         public AddinSettings Result { get; private set; }
 
-        public SettingsForm(AddinSettings s, Func<string> updateOcrNow = null)
+        public SettingsForm(AddinSettings s, Func<string> updateOcrNow = null, Func<string, string, string, string> testOcr = null)
         {
             Text = "ตั้งค่า Thai Braille Studio";
             Font = new Font("Tahoma", 10f);
@@ -94,7 +94,25 @@ namespace ThaiBraille.WordAddin.UI
             Row(t, "Typhoon: เซิร์ฟเวอร์ (ว่าง = opentyphoon.ai)", _ocrUrl);
             Row(t, "Typhoon: โมเดล (ว่าง = typhoon-ocr)", _ocrModel);
             Row(t, "Typhoon: API key (&K)", _ocrKey);
+            var links = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+            links.Controls.Add(Link("วิธีเชื่อมต่อ Typhoon OCR (คู่มือ)", TyphoonGuideUrl));
+            links.Controls.Add(Link("ขอ API key ที่ playground.opentyphoon.ai", TyphoonKeyUrl));
+            Row(t, "", links);
             Row(t, "Tesseract: tesseract.exe (ว่าง = อัตโนมัติ)", _tesseract);
+            if (testOcr != null)
+            {
+                var test = new Button { Text = "ทดสอบการเชื่อมต่อ Typhoon (&T)", AutoSize = true };
+                test.Click += (o, e) =>
+                {
+                    try
+                    {
+                        var key = _keyChanged ? _ocrKey.Text.Trim() : null;   // unchanged "********" = the saved key
+                        MessageBox.Show(this, testOcr(_ocrUrl.Text.Trim(), key, _ocrModel.Text.Trim()), Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    catch (Exception ex) { MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                };
+                Row(t, "", test);
+            }
             _autoOcr.Checked = s.AutoUpdateOcr;
             Row(t, "", _autoOcr);
             if (updateOcrNow != null)
@@ -170,6 +188,23 @@ namespace ThaiBraille.WordAddin.UI
             _duplex.Enabled = m.Duplex;
             _width.Maximum = Math.Min(200, m.MaxCells);
             _lines.Maximum = Math.Min(200, m.MaxLines);
+        }
+
+        public const string TyphoonGuideUrl = "https://github.com/9Peera/BrailleTranslation/blob/main/docs/typhoon-ocr.md";
+        public const string TyphoonKeyUrl = "https://playground.opentyphoon.ai";
+
+        /// <summary>A link that opens in the browser (Tab reaches it, Enter or Space opens it).</summary>
+        private LinkLabel Link(string text, string url)
+        {
+            var l = new LinkLabel { Text = text, AutoSize = true, TabStop = true, Margin = new Padding(0, 6, 16, 6) };
+            l.AccessibleName = text;
+            l.AccessibleDescription = url;
+            l.LinkClicked += (o, e) =>
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+                catch (Exception ex) { MessageBox.Show(this, url + "\n\n" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            };
+            return l;
         }
 
         private static ComboBox Combo(string[] items)

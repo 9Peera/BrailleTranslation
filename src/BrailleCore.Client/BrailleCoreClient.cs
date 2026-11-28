@@ -292,6 +292,17 @@ namespace ThaiBraille.Client
             return (string)((Dictionary<string, object>)Call("backtranslate", p))["text"];
         }
 
+        /// <summary>Checks the Typhoon connection. apiKey null = the saved key. Returns (ok, message).</summary>
+        public KeyValuePair<bool, string> TestOcr(string url, string apiKey, string model)
+        {
+            var p = new Dictionary<string, object>();
+            if (!string.IsNullOrEmpty(url)) p["url"] = url;
+            if (!string.IsNullOrEmpty(apiKey)) p["apiKey"] = apiKey;
+            if (!string.IsNullOrEmpty(model)) p["model"] = model;
+            var r = (Dictionary<string, object>)Call("ocr.test", p);
+            return new KeyValuePair<bool, string>((bool)r["ok"], (string)r["message"]);
+        }
+
         public string Chord(string keys) { return (string)((Dictionary<string, object>)Call("cells.chord", new Dictionary<string, object> { { "keys", keys } }))["cell"]; }
 
         private static int Int(object o) { return Convert.ToInt32(o, CultureInfo.InvariantCulture); }

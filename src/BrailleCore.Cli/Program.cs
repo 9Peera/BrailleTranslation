@@ -30,7 +30,9 @@ static class Cli
           tbs import <ไฟล์|โฟลเดอร์> [-o out.md] [--ocr auto|typhoon|tesseract|none] [--ocr-url URL] [--ocr-model M]
                         [--force-ocr] [--langs tha+eng]   TXT, MD, HTML, EPUB, DAISY 2.02/3, DOCX, PDF, ภาพ (OCR)
                         Typhoon OCR: API key ใน TYPHOON_API_KEY หรือ --ocr-url ของเครื่องที่รันโมเดลเอง (vLLM/Ollama)
-          tbs ocr status | update [--ocr-url URL] [--ocr-model M] [--offline]
+          tbs ocr status | update | test | key [--clear] [--ocr-url URL] [--ocr-model M] [--offline]
+                        key: บันทึก API key ของ Typhoon (พิมพ์แล้วกด Enter, เก็บแบบเข้ารหัส ใช้ร่วมกันทุกโปรแกรม)
+                        test: ทดสอบการเชื่อมต่อ Typhoon OCR (key, เซิร์ฟเวอร์, โมเดลที่ใช้ได้)
                         อัปเดต OCR: โมเดล Tesseract (tessdata_best tha/eng), prompt และโมเดล Typhoon OCR, แจ้ง Tesseract รุ่นใหม่
           tbs back <ไฟล์ .brf|.pef|.txt> | -t "⠛⠥…" [--table th-g1.utb] [-o out.txt]
                         แปลกลับอักษรเบรลล์เป็นข้อความไทย (เกรด 0/1/2; หัวเรื่อง, ย่อหน้า, ตัดเลขหน้า)
@@ -122,9 +124,40 @@ static class Cli
             Console.WriteLine($"โมเดล Tesseract ของ Thai Braille Studio: {(TesseractOcr.TessdataDir("tha+eng") ?? "ยังไม่ได้ดาวน์โหลด (tbs ocr update)")}");
             Console.WriteLine($"Typhoon OCR prompt: {(OcrUpdater.VerifiedPrompt() != null ? "ฉบับที่ดาวน์โหลด" : "ฉบับในโปรแกรม")}");
             Console.WriteLine($"Typhoon OCR โมเดล: {OcrUpdater.ChosenModel(o.Get("--ocr-url")) ?? TyphoonOcr.DefaultModel}");
+            Console.WriteLine($"Typhoon API key: {(TyphoonOcr.ResolveKey(null).Length > 0 ? "ตั้งไว้แล้ว" : "ยังไม่ได้ตั้ง (tbs ocr key)")}");
             return 0;
         }
-        if (cmd != "update") throw new ArgumentException("tbs ocr status | update");
+        if (cmd == "key")
+        {
+            if (o.Has("--clear")) { SecretStore.SaveTyphoonKey(null); Console.WriteLine("ลบ API key แล้ว"); return 0; }
+            Console.Error.Write("วาง API key ของ Typhoon แล้วกด Enter: ");
+            var sb = new StringBuilder();
+            if (Console.IsInputRedirected) sb.Append(Console.ReadLine());
+            else
+                while (true)
+                {
+                    var k = Console.ReadKey(intercept: true);
+                    if (k.Key == ConsoleKey.Enter) break;
+                    if (k.Key == ConsoleKey.Backspace) { if (sb.Length > 0) sb.Length--; continue; }
+                    sb.Append(k.KeyChar);
+                }
+            Console.Error.WriteLine();
+            var key = sb.ToString().Trim();
+            if (key.Length == 0) throw new ArgumentException("ยังไม่ได้ใส่ key");
+            var (ok, msg, _) = OcrUpdater.TestTyphoon(o.Get("--ocr-url"), key, o.Get("--ocr-model"));
+            Console.WriteLine(msg);
+            if (!ok) { Console.WriteLine("ยังไม่ได้บันทึก key — แก้ปัญหาแล้วลองใหม่"); return 5; }
+            SecretStore.SaveTyphoonKey(key);
+            Console.WriteLine("บันทึก API key แล้ว (เข้ารหัสสำหรับผู้ใช้ Windows คนนี้)");
+            return 0;
+        }
+        if (cmd == "test")
+        {
+            var (ok, msg, _) = OcrUpdater.TestTyphoon(o.Get("--ocr-url"), null, o.Get("--ocr-model"));
+            Console.WriteLine(msg);
+            return ok ? 0 : 5;
+        }
+        if (cmd != "update") throw new ArgumentException("tbs ocr status | update | test | key");
         var r = OcrUpdater.Update(new OcrUpdater.Options
         {
             TyphoonUrl = o.Get("--ocr-url"), TyphoonModel = o.Get("--ocr-model"), Offline = o.Has("--offline"),
@@ -383,7 +416,7 @@ sealed class Opts
 {
     private readonly Dictionary<string, string?> _named = new();
     public List<string> Positional { get; } = new();
-    private static readonly HashSet<string> Flags = new() { "--space-words", "--review-marks", "--markdown", "--stdio", "--force-ocr", "--offline", "--ocr" };
+    private static readonly HashSet<string> Flags = new() { "--space-words", "--review-marks", "--markdown", "--stdio", "--force-ocr", "--offline", "--ocr", "--clear" };
 
     public static Opts Parse(string[] a)
     {

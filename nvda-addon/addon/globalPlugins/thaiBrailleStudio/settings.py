@@ -3,8 +3,12 @@
 # Copyright (C) 2026 Peera Pilarit. Licensed under the GNU General Public License version 2.
 from __future__ import annotations
 
+import threading
+import webbrowser
+
 import addonHandler
 import config
+import gui
 import wx
 from gui import guiHelper, nvdaControls
 from gui.settingsDialogs import SettingsPanel
@@ -14,6 +18,9 @@ from . import logic
 addonHandler.initTranslation()
 
 PAGE_NUMBERS = ("None", "BottomRight", "TopRight")
+
+# Set by the global plugin so the panel can reach the translator service (saving the key, testing).
+plugin = None
 
 
 class ThaiBrailleSettingsPanel(SettingsPanel):
@@ -66,6 +73,52 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 		browse = h.addItem(wx.Button(self, label=_("&Browse...")))
 		browse.Bind(wx.EVT_BUTTON, self.on_browse)
 
+		# ---- OCR for scanned PDFs and images
+		self.ocrEngine = h.addLabeledControl(
+			# Translators: label of the OCR engine choice.
+			_("&OCR for scanned PDFs and images"), wx.Choice, choices=[
+				# Translators: OCR engine option.
+				_("automatic (Typhoon when set up, otherwise Tesseract)"),
+				# Translators: OCR engine option.
+				_("Typhoon OCR"),
+				# Translators: OCR engine option.
+				_("Tesseract (offline)"),
+				# Translators: OCR engine option.
+				_("no OCR")])
+		self.ocrEngine.SetSelection(logic.OCR_ENGINES.index(c["ocrEngine"]) if c["ocrEngine"] in logic.OCR_ENGINES else 0)
+		# Translators: label; empty means the opentyphoon.ai service.
+		self.ocrUrl = h.addLabeledControl(_("Typhoon server (empty = api.opentyphoon.ai)"), wx.TextCtrl, value=c["ocrUrl"])
+		# Translators: label; empty means the model chosen automatically.
+		self.ocrModel = h.addLabeledControl(_("Typhoon model (empty = automatic)"), wx.TextCtrl, value=c["ocrModel"])
+		# Translators: label of the API key field; empty keeps the saved key.
+		self.ocrKey = h.addLabeledControl(_("Typhoon API &key (empty = keep the saved key)"), wx.TextCtrl, style=wx.TE_PASSWORD)
+		# Translators: button that checks the Typhoon connection.
+		test = h.addItem(wx.Button(self, label=_("&Test the Typhoon connection")))
+		test.Bind(wx.EVT_BUTTON, self.on_test)
+		# Translators: button that opens the step-by-step guide to connecting Typhoon OCR.
+		guide = h.addItem(wx.Button(self, label=_("How to connect Typhoon OCR (&guide)")))
+		guide.Bind(wx.EVT_BUTTON, lambda evt: webbrowser.open(logic.TYPHOON_GUIDE_URL))
+		# Translators: button that opens the page where an API key is created.
+		getKey = h.addItem(wx.Button(self, label=_("Get an API key (playground.opentyphoon.ai)")))
+		getKey.Bind(wx.EVT_BUTTON, lambda evt: webbrowser.open(logic.TYPHOON_KEY_URL))
+
+	def on_test(self, evt):
+		if plugin is None:
+			return
+		params = {k: v for k, v in (("url", self.ocrUrl.GetValue().strip()), ("model", self.ocrModel.GetValue().strip()),
+			("apiKey", self.ocrKey.GetValue().strip())) if v}
+
+		def worker():
+			try:
+				r = plugin.client().call("ocr.test", params)
+				text = ("✓ " if r.get("ok") else "✗ ") + r.get("message", "")
+			except Exception as e:  # noqa: BLE001 - shown to the user
+				text = str(e)
+			# Translators: title of the Typhoon connection test result.
+			wx.CallAfter(gui.messageBox, text, _("Typhoon OCR"), wx.OK | wx.ICON_INFORMATION)
+
+		threading.Thread(target=worker, name="ThaiBrailleStudio-ocr-test", daemon=True).start()
+
 	def on_browse(self, evt):
 		with wx.FileDialog(self, _("BrailleCore program"), wildcard="tbs.exe|tbs.exe", style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST) as fd:
 			if fd.ShowModal() == wx.ID_OK:
@@ -82,3 +135,13 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 		c["spaceWords"] = self.spaceWords.GetValue()
 		c["reviewMarks"] = self.reviewMarks.GetValue()
 		c["serverPath"] = self.serverPath.GetValue().strip()
+		c["ocrEngine"] = logic.OCR_ENGINES[self.ocrEngine.GetSelection()]
+		c["ocrUrl"] = self.ocrUrl.GetValue().strip()
+		c["ocrModel"] = self.ocrModel.GetValue().strip()
+		key = self.ocrKey.GetValue().strip()
+		if key and plugin is not None:
+			try:
+				plugin.client().call("ocr.setKey", {"key": key})   # stored encrypted, shared with every program
+			except Exception:  # noqa: BLE001
+				from logHandler import log
+				log.error("ThaiBraille Studio: could not save the Typhoon API key", exc_info=True)

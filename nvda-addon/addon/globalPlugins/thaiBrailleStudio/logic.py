@@ -283,3 +283,9 @@ def import_summary(imp: dict) -> str:
 		parts.append(f"OCR {len(imp['ocrPages'])}")
 	parts.extend(imp.get("warnings", [])[:2])
 	return ". ".join(p for p in parts if p)
+
+
+# ---------- Typhoon OCR ----------
+TYPHOON_GUIDE_URL = "https://github.com/9Peera/BrailleTranslation/blob/main/docs/typhoon-ocr.md"
+TYPHOON_KEY_URL = "https://playground.opentyphoon.ai"
+OCR_ENGINES = ("auto", "typhoon", "tesseract", "none")

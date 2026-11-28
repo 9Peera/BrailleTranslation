@@ -126,3 +126,5 @@ scripts/                  fetch-liblouis.ps1, build.ps1, build.sh, collect_table
 [![CI](https://github.com/9Peera/BrailleTranslation/actions/workflows/ci.yml/badge.svg)](https://github.com/9Peera/BrailleTranslation/actions/workflows/ci.yml)
 
 ผู้พัฒนา: Peera Pilarit
+
+> **ตั้งค่า Typhoon OCR ด้วย API key:** ดู [วิธีเชื่อมต่อ Typhoon OCR](docs/typhoon-ocr.md) — ขั้นตอนละเอียด ตั้งแต่ขอ key จนทดสอบการเชื่อมต่อ

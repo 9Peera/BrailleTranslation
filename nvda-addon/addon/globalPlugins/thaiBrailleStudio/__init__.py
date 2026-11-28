@@ -126,6 +126,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def __init__(self):
 		super().__init__()
 		from . import settings
+		settings.plugin = self
 		self._settingsPanel = settings.ThaiBrailleSettingsPanel
 		gui.settingsDialogs.NVDASettingsDialog.categoryClasses.append(self._settingsPanel)
 		self._client: BrailleCoreClient | None = None
