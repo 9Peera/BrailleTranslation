@@ -160,4 +160,11 @@ jobs:
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 scripts/ocr_watch.py
+        run: python3 scripts/ocr_watch.py --write
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ocr-manifest
+          path: |
+            data/ocr/engines.json
+            data/ocr/typhoon-ocr-prompt.txt
