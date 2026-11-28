@@ -1,0 +1,6 @@
+<Project>
+  <!-- Offline builds (no NuGet access): skip the vulnerability audit, which contacts package sources. -->
+  <PropertyGroup Condition="'$(TbsOffline)' == 'true'">
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+</Project>

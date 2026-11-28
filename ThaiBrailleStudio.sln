@@ -1,0 +1,50 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{EE538C31-5CC6-4256-B7A7-BD03646DE666}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BrailleCore", "src\BrailleCore\BrailleCore.csproj", "{81000C65-D393-474E-B731-C3018F29AF27}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BrailleCore.Cli", "src\BrailleCore.Cli\BrailleCore.Cli.csproj", "{39315252-3443-4DAF-84FD-9E842D38CF0A}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{FEF92F07-C614-4080-A767-76A78D9FBF7D}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BrailleCore.Tests", "tests\BrailleCore.Tests\BrailleCore.Tests.csproj", "{F746CDB9-2E51-4312-8565-95CE9C7CF87D}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BrailleCore.Client", "src\BrailleCore.Client\BrailleCore.Client.csproj", "{0CB9AF39-B30A-4E70-89C0-C01B16F0EBF9}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{81000C65-D393-474E-B731-C3018F29AF27}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{81000C65-D393-474E-B731-C3018F29AF27}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{81000C65-D393-474E-B731-C3018F29AF27}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{81000C65-D393-474E-B731-C3018F29AF27}.Release|Any CPU.Build.0 = Release|Any CPU
+		{39315252-3443-4DAF-84FD-9E842D38CF0A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{39315252-3443-4DAF-84FD-9E842D38CF0A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{39315252-3443-4DAF-84FD-9E842D38CF0A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{39315252-3443-4DAF-84FD-9E842D38CF0A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F746CDB9-2E51-4312-8565-95CE9C7CF87D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F746CDB9-2E51-4312-8565-95CE9C7CF87D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F746CDB9-2E51-4312-8565-95CE9C7CF87D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F746CDB9-2E51-4312-8565-95CE9C7CF87D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0CB9AF39-B30A-4E70-89C0-C01B16F0EBF9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0CB9AF39-B30A-4E70-89C0-C01B16F0EBF9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0CB9AF39-B30A-4E70-89C0-C01B16F0EBF9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0CB9AF39-B30A-4E70-89C0-C01B16F0EBF9}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{81000C65-D393-474E-B731-C3018F29AF27} = {EE538C31-5CC6-4256-B7A7-BD03646DE666}
+		{39315252-3443-4DAF-84FD-9E842D38CF0A} = {EE538C31-5CC6-4256-B7A7-BD03646DE666}
+		{F746CDB9-2E51-4312-8565-95CE9C7CF87D} = {FEF92F07-C614-4080-A767-76A78D9FBF7D}
+		{0CB9AF39-B30A-4E70-89C0-C01B16F0EBF9} = {EE538C31-5CC6-4256-B7A7-BD03646DE666}
+	EndGlobalSection
+EndGlobal

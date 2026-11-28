@@ -1,0 +1,374 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Windows.Forms;
+using ThaiBraille.Client;
+using ThaiBraille.WordAddin.Logic;
+using ThaiBraille.WordAddin.UI;
+
+namespace ThaiBraille.WordAddin
+{
+    /// <summary>The text that was sent for translation and where it came from (a Word range, a file, a Notepad++ tab).</summary>
+    public sealed class SourceSnapshot
+    {
+        public object Document;          // Word Document (late-bound) or null
+        public string FilePath = "";     // file the text came from, if any (document corrections are kept beside it)
+        public int BaseStart;
+        public string Text = "";
+        public string Title = "";
+        public string Folder = "";
+        public bool WholeDocument;
+        public bool Markdown;            // imported documents: "# " headings are centred
+    }
+
+    public sealed class Win32Window : IWin32Window
+    {
+        public Win32Window(IntPtr h) { Handle = h; }
+        public IntPtr Handle { get; private set; }
+    }
+
+    /// <summary>
+    /// Everything that is the same in Word, Notepad++ and the standalone app: the translator service, corrections,
+    /// embossing, saving, settings. Hosts supply where document corrections live, the owner window and ink print.
+    /// </summary>
+    public abstract class BrailleHost : IDisposable
+    {
+        public const string Caption = "Thai Braille Studio";
+
+        private BrailleCoreClient _client;
+        protected AddinSettings _settings;
+        private readonly List<Dictionary<string, object>> _onceRules = new List<Dictionary<string, object>>();
+
+        protected BrailleHost() { _settings = SettingsStore.Load(); }
+
+        public AddinSettings Settings { get { return _settings; } }
+
+        public abstract IWin32Window Owner();
+        protected virtual void Status(string text) { }
+        public abstract List<Dictionary<string, object>> LoadDocRules(SourceSnapshot snap);
+        public abstract void SaveDocRules(SourceSnapshot snap, List<Dictionary<string, object>> rules);
+        public abstract void InkPrint(SourceSnapshot snap, TranslateResult res);
+
+        // ---------------------------------------------------------------- service
+
+        public static string FindServer(AddinSettings s)
+        {
+            var dir = Path.GetDirectoryName(typeof(BrailleHost).Assembly.Location) ?? "";
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            var pf = Environment.GetEnvironmentVariable("ProgramW6432") ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            var candidates = new[]
+            {
+                s == null ? "" : s.ServerPath,
+                Path.Combine(dir, "..", "core", "tbs.exe"),
+                Path.Combine(dir, "core", "tbs.exe"),
+                Path.Combine(dir, "tbs.exe"),
+                Path.Combine(local, "ThaiBrailleStudio", "core", "tbs.exe"),
+                Path.Combine(pf, "ThaiBrailleStudio", "core", "tbs.exe"),
+                Path.Combine(roaming, "nvda", "addons", "thaiBrailleStudio", "core", "tbs.exe"),
+            };
+            foreach (var c in candidates)
+                if (!string.IsNullOrWhiteSpace(c) && File.Exists(c)) return Path.GetFullPath(c);
+            throw new FileNotFoundException("ไม่พบตัวแปลอักษรเบรลล์ (tbs.exe) — ติดตั้งใหม่ หรือระบุตำแหน่งในหน้าตั้งค่า");
+        }
+
+        protected BrailleCoreClient Client
+        {
+            get
+            {
+                if (_client == null) _client = new BrailleCoreClient(null, FindServer(_settings), 4000);
+                return _client;
+            }
+        }
+
+        protected T WithService<T>(Func<BrailleCoreClient, T> f)
+        {
+            try { return f(Client); }
+            catch (IOException)
+            {
+                // The service was closed (for example by NVDA or a restart); reconnect once.
+                if (_client != null) _client.Dispose();
+                _client = null;
+                return f(Client);
+            }
+        }
+
+        // ---------------------------------------------------------------- translate and correct
+
+        public TranslateResult Translate(SourceSnapshot snap)
+        {
+            var old = Cursor.Current;
+            Cursor.Current = Cursors.WaitCursor;
+            Status("กำลังแปลอักษรเบรลล์...");
+            try
+            {
+                List<Dictionary<string, object>> rules = LoadDocRules(snap);
+                rules.AddRange(_onceRules);
+                var profile = _settings.ToProfile();
+                profile.Markdown = snap.Markdown;
+                return WithService(c => c.Translate(snap.Text, profile, rules, new[] { "brf", "pef", "unicode" }, snap.Title));
+            }
+            finally { Cursor.Current = old; Status(""); }
+        }
+
+        /// <summary>Shows the correction dialog and stores the rule. Returns true when a rule was saved.</summary>
+        public bool Correct(IWin32Window owner, SourceSnapshot snap, string word)
+        {
+            using (var f = new CorrectionForm(word, _settings.Table))
+            {
+                if (f.ShowDialog(owner) != DialogResult.OK) return false;
+                Apply(snap, f.Word, f.IsBraille, f.Value, f.Scope);
+                return true;
+            }
+        }
+
+        public void Apply(SourceSnapshot snap, string word, bool braille, string value, string scope)
+        {
+            word = WordText.ValidateWord(word);
+            string dots = braille ? WordText.NormalizeDots(value) : null;
+            string result = braille ? WordText.DotsToCells(dots) : value.Trim();
+            if (!braille && result.Length == 0) throw new ArgumentException("ยังไม่ได้พิมพ์คำที่ถูกต้อง");
+            switch (scope)
+            {
+                case "Once":
+                    _onceRules.RemoveAll(r => Same(r, word, braille));
+                    _onceRules.Add(Rule(word, braille, result, "Once"));
+                    break;
+                case "Document":
+                    List<Dictionary<string, object>> list = LoadDocRules(snap);
+                    list.RemoveAll(r => Same(r, word, braille));
+                    list.Add(Rule(word, braille, result, "Document"));
+                    SaveDocRules(snap, list);
+                    break;
+                default:
+                    WithService(c => braille
+                        ? c.AddBrailleCorrection(word, dots, _settings.Table, scope)
+                        : c.AddTextCorrection(word, result, scope));
+                    break;
+            }
+        }
+
+        private Dictionary<string, object> Rule(string word, bool braille, string result, string scope)
+        {
+            return new Dictionary<string, object>
+            {
+                { "Kind", braille ? "Braille" : "Text" }, { "Source", word }, { "Result", result },
+                { "Table", braille ? _settings.Table : "*" }, { "Scope", scope }, { "Status", "Active" },
+            };
+        }
+
+        private bool Same(Dictionary<string, object> r, string word, bool braille)
+        {
+            return (string)r["Source"] == word && (string)r["Kind"] == (braille ? "Braille" : "Text")
+                && (!braille || (string)r["Table"] == _settings.Table);
+        }
+
+        /// <summary>Imports a PDF, EPUB, DAISY, DOCX, HTML or image (OCR as set in the settings) through the service.</summary>
+        public ImportResult Import(string path)
+        {
+            var old = Cursor.Current;
+            Cursor.Current = Cursors.WaitCursor;
+            Status("กำลังนำเข้า " + Path.GetFileName(path) + "...");
+            try
+            {
+                var ocr = OcrSettings();
+                return WithService(c => c.Import(path, ocr));
+            }
+            finally { Cursor.Current = old; Status(""); }
+        }
+
+        /// <summary>A BRF / PEF / Unicode braille file read back as print, with the table in the settings.</summary>
+        public string BackTranslate(string path)
+        {
+            var old = Cursor.Current;
+            Cursor.Current = Cursors.WaitCursor;
+            try { return WithService(c => c.BackTranslate(path, null, _settings.Table)); }
+            finally { Cursor.Current = old; }
+        }
+
+        private OcrOptions OcrSettings()
+        {
+            return new OcrOptions
+            {
+                Engine = _settings.OcrEngine, Url = _settings.OcrUrl, Model = _settings.OcrModel,
+                ApiKey = SettingsStore.LoadOcrKey(), Tesseract = _settings.TesseractPath,
+            };
+        }
+
+        /// <summary>Daily, in the background, on its own connection: the update runs in the translator service and
+        /// finishes there even if this program closes first.</summary>
+        public void UpdateOcrInBackground()
+        {
+            if (!_settings.AutoUpdateOcr) return;
+            var ocr = OcrSettings();
+            string exe;
+            try { exe = FindServer(_settings); } catch { return; }
+            var t = new System.Threading.Thread(() =>
+            {
+                try { using (var c = new BrailleCoreClient(null, exe, 4000)) c.UpdateOcr(ocr, true); } catch { }
+            }) { IsBackground = true, Name = "OCR update" };
+            t.Start();
+        }
+
+        /// <summary>Checks a Typhoon connection with the values in the settings dialog (key null = the saved one).</summary>
+        public string TestOcr(string url, string key, string model)
+        {
+            var old = Cursor.Current;
+            Cursor.Current = Cursors.WaitCursor;
+            try { var r = WithService(c => c.TestOcr(url, key, model)); return (r.Key ? "✓ " : "✗ ") + r.Value; }
+            finally { Cursor.Current = old; }
+        }
+
+        /// <summary>Runs the OCR update now and describes the result.</summary>
+        public string UpdateOcrNow()
+        {
+            var old = Cursor.Current;
+            Cursor.Current = Cursors.WaitCursor;
+            try
+            {
+                var r = WithService(c => c.UpdateOcr(OcrSettings(), false));
+                var sb = new StringBuilder();
+                foreach (var key in new[] { "updated", "current", "notices", "errors" })
+                {
+                    object list;
+                    if (!r.TryGetValue(key, out list) || !(list is List<object> items) || items.Count == 0) continue;
+                    sb.AppendLine(key == "updated" ? "อัปเดตแล้ว:" : key == "current" ? "เป็นรุ่นล่าสุดอยู่แล้ว:" : key == "notices" ? "แจ้งให้ทราบ:" : "ตรวจไม่สำเร็จ:");
+                    foreach (var x in items) sb.AppendLine("  • " + x);
+                }
+                return sb.Length == 0 ? "ไม่มีอะไรต้องอัปเดต" : sb.ToString();
+            }
+            finally { Cursor.Current = old; }
+        }
+
+        // ---------------------------------------------------------------- output
+
+        public void Emboss(IWin32Window owner, TranslateResult res, string title)
+        {
+            if (string.IsNullOrWhiteSpace(_settings.Embosser))
+            {
+                MessageBox.Show(owner, "ยังไม่ได้เลือกเครื่องพิมพ์อักษรเบรลล์ — เลือกได้ในหน้าตั้งค่า", Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                ShowSettings(owner);
+                if (string.IsNullOrWhiteSpace(_settings.Embosser)) return;
+            }
+            var model = _settings.Model;
+            int cells = _settings.EffectiveCells, lines = _settings.EffectiveLines;
+            if (cells <= 0 || lines <= 0) { var size = MeasuredLayout(res); if (cells <= 0) cells = size.Item1; if (lines <= 0) lines = size.Item2; }
+            var job = Embossers.Job(model, res.Brf ?? "", cells, lines, _settings.Duplex, _settings.Copies);
+            var msg = string.Format("ส่งอักษรเบรลล์ {0} หน้า ({1} ช่อง × {2} บรรทัด{3}) ไปยัง \"{4}\" ({5}) จำนวน {6} ชุด?",
+                res.PageCount, cells, lines, _settings.Duplex && model.Duplex ? ", พิมพ์สองหน้า" : "", _settings.Embosser, model.Name, _settings.Copies);
+            if (!model.SendsLayout && model.Id != "generic") msg += "\n\nรุ่นนี้ต้องตั้งขนาดหน้าที่แผงควบคุมของเครื่องให้ตรงกันก่อน";
+            if (res.Review.Count > 0) msg += string.Format("\n\nมี {0} คำที่ควรตรวจก่อนพิมพ์", res.Review.Count);
+            if (res.HardSplits > 0) msg += string.Format("\nมีการตัดกลางคำ {0} ครั้ง", res.HardSplits);
+            if (MessageBox.Show(owner, msg, Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            for (int i = 0; i < job.Sends; i++) RawPrinter.Send(_settings.Embosser, title + " (อักษรเบรลล์)", job.Data);
+            MessageBox.Show(owner, "ส่งงานพิมพ์อักษรเบรลล์แล้ว", Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        /// <summary>Widest line and longest page of a result (when the layout came from the paper size).</summary>
+        public static Tuple<int, int> MeasuredLayout(TranslateResult res)
+        {
+            int cells = 0, lines = 0;
+            foreach (var p in res.Pages)
+            {
+                lines = Math.Max(lines, p.Lines.Count);
+                foreach (var l in p.Lines) cells = Math.Max(cells, (l.Cells ?? "").Length);
+            }
+            return Tuple.Create(cells, lines);
+        }
+
+        public static string BuildInkRtf(SourceSnapshot snap, TranslateResult res, AddinSettings s)
+        {
+            var pages = res.Pages.Select(p => (IList<InkLine>)p.Lines.Select(l => new InkLine
+            {
+                Cells = l.Cells, IsPageNumber = l.IsPageNumber,
+                Text = WordText.LineSource(snap.Text, l.Spans.Select(x => (x.Start, x.Length))),
+            }).ToList()).ToList();
+            var size = AddinSettings.PaperSize(s.Paper);
+            return InkRtf.Build(pages, size.W, size.H, s.Interline, title: snap.Title);
+        }
+
+        public void Save(IWin32Window owner, TranslateResult res, string kind, SourceSnapshot snap)
+        {
+            string filter, ext;
+            switch (kind)
+            {
+                case "pef": filter = "Portable Embosser Format (*.pef)|*.pef"; ext = ".pef"; break;
+                case "txt": filter = "ข้อความอักษรเบรลล์ Unicode (*.txt)|*.txt"; ext = ".txt"; break;
+                default: filter = "Braille Ready File (*.brf)|*.brf"; ext = ".brf"; break;
+            }
+            using (var d = new SaveFileDialog { Filter = filter, DefaultExt = ext, AddExtension = true, OverwritePrompt = true,
+                FileName = SafeName(Path.GetFileNameWithoutExtension(snap.Title)) + ext })
+            {
+                if (!string.IsNullOrEmpty(snap.Folder) && Directory.Exists(snap.Folder)) d.InitialDirectory = snap.Folder;
+                if (d.ShowDialog(owner) != DialogResult.OK) return;
+                switch (kind)
+                {
+                    case "pef": File.WriteAllText(d.FileName, res.Pef ?? "", new UTF8Encoding(false)); break;
+                    case "txt": File.WriteAllText(d.FileName, res.Unicode ?? "", new UTF8Encoding(true)); break;
+                    default: File.WriteAllText(d.FileName, res.Brf ?? "", Encoding.ASCII); break;
+                }
+            }
+        }
+
+        public static string SafeName(string s)
+        {
+            foreach (var c in Path.GetInvalidFileNameChars()) s = s.Replace(c, '_');
+            return string.IsNullOrWhiteSpace(s) ? "เอกสาร" : s;
+        }
+
+        // ---------------------------------------------------------------- settings, about, errors
+
+        public void ShowSettings(IWin32Window owner)
+        {
+            using (var f = new SettingsForm(_settings, UpdateOcrNow, TestOcr))
+            {
+                if (f.ShowDialog(owner) != DialogResult.OK) return;
+                var old = _settings.ServerPath;
+                _settings = f.Result;
+                SettingsStore.Save(_settings);
+                if (old != _settings.ServerPath && _client != null) { _client.Dispose(); _client = null; }
+            }
+        }
+
+        public void ShowAbout(IWin32Window owner, string product)
+        {
+            var v = typeof(BrailleHost).Assembly.GetName().Version;
+            var sb = new StringBuilder();
+            sb.AppendLine(product);
+            sb.AppendLine("รุ่น " + v);
+            sb.AppendLine("แปลอักษรเบรลล์ไทยด้วยตาราง liblouis (เกรด 0, 1, 2)");
+            try
+            {
+                var info = WithService(c => c.Info());
+                object lv; if (info.TryGetValue("liblouis", out lv)) sb.AppendLine("liblouis " + lv);
+                sb.AppendLine("ตัวแปล: " + FindServer(_settings));
+            }
+            catch (Exception ex) { sb.AppendLine("ตัวแปล: " + ex.Message); }
+            sb.AppendLine();
+            sb.AppendLine("สัญญาอนุญาต GPL-2.0 — https://github.com/9Peera/BrailleTranslation");
+            MessageBox.Show(owner, sb.ToString(), Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        public void ShowError(Exception ex)
+        {
+            var e = ex.GetBaseException();
+            var msg = e is BrailleCoreException || e is InvalidOperationException || e is ArgumentException || e is FileNotFoundException
+                ? e.Message : "เกิดข้อผิดพลาด: " + e.Message;
+            MessageBox.Show(Owner(), msg, Caption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+        /// <summary>Stops the translator service (used by self tests and before files are replaced).</summary>
+        public void ShutdownService()
+        {
+            try { WithService(c => c.Call("shutdown")); } catch { }
+            if (_client != null) { _client.Dispose(); _client = null; }
+        }
+
+        public virtual void Dispose()
+        {
+            if (_client != null) { _client.Dispose(); _client = null; }
+        }
+    }
+}

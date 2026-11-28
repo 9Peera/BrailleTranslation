@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BrailleCore\BrailleCore.csproj" />
+    <ProjectReference Include="..\..\src\BrailleCore.Client\BrailleCore.Client.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Word add-in logic has no Office/WinForms types, so it is tested here on every OS. -->
+    <Compile Include="..\..\src\WordAddin\Logic\*.cs" Link="WordAddinLogic\%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\fixtures\import\*" LinkBase="fixtures\import" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\native\win-x64\*.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\native\win-x64')" />
+  </ItemGroup>
+</Project>

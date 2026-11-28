@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>ThaiBraille.Core</RootNamespace>
+    <AssemblyName>ThaiBraille.Core</AssemblyName>
+    <Version>0.1.0</Version>
+    <Authors>Peera Pilarit</Authors>
+    <Description>BrailleCore: Thai-aware braille translation engine (liblouis + layered Thai word segmentation).</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\data\ocr\typhoon-ocr-prompt.txt" LogicalName="ThaiBraille.Core.typhoon-ocr-prompt.txt" />
+  </ItemGroup>
+</Project>

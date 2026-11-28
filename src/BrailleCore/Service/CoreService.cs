@@ -1,0 +1,417 @@
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using ThaiBraille.Core.Corrections;
+using ThaiBraille.Core.Formatting;
+using ThaiBraille.Core.Native;
+using ThaiBraille.Core.Output;
+using ThaiBraille.Core.Segmentation;
+using ThaiBraille.Core.Translation;
+
+namespace ThaiBraille.Core.Service;
+
+/// <summary>
+/// Local BrailleCore service (design doc section 4): JSON-RPC 2.0, one JSON message per line (UTF-8).
+/// Transports: a per-user named pipe (Word add-in, Notepad++ plugin, NVDA add-on) or stdin/stdout.
+/// All source offsets in responses are indices into the text the client sent (UTF-16 code units).
+/// </summary>
+public sealed class CoreService : IDisposable
+{
+    public const int ProtocolVersion = 1;
+    private readonly ThaiSegmenter _segmenter;
+    private readonly CorrectionStore? _userRules;
+    private readonly CancellationTokenSource _stop = new();
+
+    public CoreService(ThaiSegmenter segmenter, string? userRulesPath)
+    {
+        _segmenter = segmenter;
+        if (userRulesPath is not null) _userRules = new CorrectionStore(userRulesPath);
+    }
+
+    /// <summary>Per-user pipe name, so sessions of different users never share a service.</summary>
+    public static string DefaultPipeName => $"ThaiBrailleStudio.Core.{Environment.UserName}";
+
+    public CancellationToken Stopping => _stop.Token;
+
+    // ---------------- transports ----------------
+
+    public async Task ServePipeAsync(string pipeName, Action<string>? log = null)
+    {
+        var clients = new List<Task>();
+        while (!_stop.IsCancellationRequested)
+        {
+            var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
+                PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            try { await server.WaitForConnectionAsync(_stop.Token); }
+            catch (OperationCanceledException) { await server.DisposeAsync(); break; }
+            log?.Invoke("client connected");
+            clients.Add(Task.Run(async () =>
+            {
+                await using (server) await ServeStreamAsync(server, server);
+                log?.Invoke("client disconnected");
+            }));
+            clients.RemoveAll(t => t.IsCompleted);
+        }
+        await Task.WhenAll(clients);
+    }
+
+    public async Task ServeStreamAsync(Stream input, Stream output)
+    {
+        using var reader = new StreamReader(input, new UTF8Encoding(false), false, 1 << 16, leaveOpen: true);
+        var writer = new StreamWriter(output, new UTF8Encoding(false), 1 << 16, leaveOpen: true) { AutoFlush = true, NewLine = "\n" };
+        while (!_stop.IsCancellationRequested)
+        {
+            string? line;
+            try { line = await reader.ReadLineAsync(_stop.Token); }
+            catch (OperationCanceledException) { break; }
+            catch (IOException) { break; }
+            if (line is null) break;
+            if (line.Length == 0) continue;
+            var response = Handle(line);
+            try { await writer.WriteLineAsync(response); }
+            catch (IOException) { break; }
+        }
+    }
+
+    // ---------------- dispatch ----------------
+
+    /// <summary>Handles one JSON-RPC request line and returns the response line.</summary>
+    public string Handle(string requestLine)
+    {
+        JsonNode? id = null;
+        try
+        {
+            var req = JsonNode.Parse(requestLine) as JsonObject ?? throw new RpcException(-32600, "Invalid request");
+            id = req["id"]?.DeepClone();
+            var method = req["method"]?.GetValue<string>() ?? throw new RpcException(-32600, "Missing method");
+            var p = req["params"] as JsonObject ?? new JsonObject();
+            JsonNode? result = method switch
+            {
+                "info" => Info(),
+                "segment" => Segment(p),
+                "import" => Import(p),
+                "ocr.update" => OcrUpdate(p),
+                "ocr.test" => OcrTest(p),
+                "ocr.setKey" => OcrSetKey(p),
+                "text.repair" => TextRepair(p),
+                "backtranslate" => BackTranslate(p),
+                "translate" => Translate(p),
+                "rules.add" => RulesAdd(p),
+                "rules.list" => RulesList(p),
+                "rules.disable" => RulesSetStatus(p, RuleStatus.Disabled),
+                "rules.approve" => RulesSetStatus(p, RuleStatus.Active),
+                "rules.check" => RulesCheck(p),
+                "cells.fromDots" => new JsonObject { ["cells"] = BrailleCells.FromDots(Str(p, "dots")) },
+                "cells.toDots" => new JsonObject { ["dots"] = BrailleCells.ToDots(Str(p, "cells")) },
+                "cells.chord" => Chord(p),
+                "shutdown" => Shutdown(),
+                _ => throw new RpcException(-32601, $"Method not found: {method}"),
+            };
+            return new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["result"] = result }.ToJsonString(Json);
+        }
+        catch (Exception ex)
+        {
+            var (code, msg) = ex switch
+            {
+                RpcException r => (r.Code, r.Message),
+                JsonException => (-32700, "Parse error: " + ex.Message),
+                ArgumentException or FormatException or KeyNotFoundException => (-32602, ex.Message),
+                _ => (-32000, ex.GetBaseException().Message),
+            };
+            return new JsonObject
+            {
+                ["jsonrpc"] = "2.0", ["id"] = id,
+                ["error"] = new JsonObject { ["code"] = code, ["message"] = msg },
+            }.ToJsonString(Json);
+        }
+    }
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    // ---------------- methods ----------------
+
+    private JsonNode Info() => new JsonObject
+    {
+        ["protocol"] = ProtocolVersion,
+        ["version"] = typeof(CoreService).Assembly.GetName().Version?.ToString(),
+        ["liblouis"] = Louis.Version,
+        ["widechar"] = Louis.WidecharSize,
+        ["tables"] = new JsonArray("th-g0.utb", "th-g1.utb", "th-g2.ctb"),
+        ["words"] = _segmenter.Words.Count,
+        ["userRules"] = _userRules?.Path,
+    };
+
+    /// <summary>
+    /// import {path, ocr?:{engine:"none|auto|typhoon|tesseract", url, model, apiKey, tesseract, langs, force}}
+    /// → {title, format, text, warnings[], ocrPages[], unreadPages[], pageCount}. text is translator input with
+    /// Markdown headings (translate it with profile.markdown = true).
+    /// </summary>
+    private JsonNode Import(JsonObject p)
+    {
+        var path = Str(p, "path");
+        if (!File.Exists(path) && !Directory.Exists(path)) throw new ArgumentException("ไม่พบไฟล์: " + path);
+        var o = p["ocr"] as JsonObject;
+        string? S(string k) => o?[k]?.GetValue<string>();
+        var engine = ThaiBraille.Core.Import.Ocr.OcrFactory.Create(S("engine") ?? "none", S("url"), S("model"), S("apiKey"), S("tesseract"), S("langs"));
+        var doc = ThaiBraille.Core.Import.DocumentImporter.Import(path, new ThaiBraille.Core.Import.ImportOptions
+        {
+            Ocr = engine, ForceOcr = o?["force"]?.GetValue<bool>() ?? false,
+        });
+        return new JsonObject
+        {
+            ["title"] = doc.Title, ["format"] = doc.Format, ["text"] = doc.Text, ["pageCount"] = doc.PageCount,
+            ["warnings"] = new JsonArray(doc.Warnings.Select(w => (JsonNode)w).ToArray()),
+            ["ocrPages"] = new JsonArray(doc.OcrPages.Select(n => (JsonNode)n).ToArray()),
+            ["unreadPages"] = new JsonArray(doc.UnreadPages.Select(n => (JsonNode)n).ToArray()),
+        };
+    }
+
+    /// <summary>ocr.update {url?, apiKey?, model?, tesseract?} → {updated[], current[], notices[], errors[], manifest}</summary>
+    private JsonNode OcrUpdate(JsonObject p)
+    {
+        string? S(string k) => p[k]?.GetValue<string>();
+        if ((p["ifDue"]?.GetValue<bool>() ?? false) && !ThaiBraille.Core.Import.Ocr.OcrUpdater.Due(TimeSpan.FromDays(1)))
+            return new JsonObject { ["skipped"] = true };
+        var r = ThaiBraille.Core.Import.Ocr.OcrUpdater.Update(new ThaiBraille.Core.Import.Ocr.OcrUpdater.Options
+        {
+            TyphoonUrl = S("url"), TyphoonKey = S("apiKey"), TyphoonModel = S("model"), TesseractPath = S("tesseract"),
+            Offline = p["offline"]?.GetValue<bool>() ?? false,
+        });
+        JsonArray A(IEnumerable<string> xs) => new(xs.Select(x => (JsonNode)x).ToArray());
+        return new JsonObject { ["updated"] = A(r.Updated), ["current"] = A(r.Current), ["notices"] = A(r.Notices), ["errors"] = A(r.Errors), ["manifest"] = r.ManifestSource };
+    }
+
+    private static readonly string[] AllowedTables = { "th-g0.utb", "th-g1.utb", "th-g2.ctb" };
+
+    /// <summary>backtranslate {cells | path, table?} → {text} (Markdown headings when reading a file).</summary>
+    private JsonNode BackTranslate(JsonObject p)
+    {
+        var table = p["table"]?.GetValue<string>() ?? "th-g1.utb";
+        if (!AllowedTables.Contains(table)) throw new ArgumentException("table: " + string.Join(", ", AllowedTables));
+        var bt = ThaiBraille.Core.Translation.BackTranslator.For(table, ThaiSegmenter.LoadDefault());
+        var path = p["path"]?.GetValue<string>();
+        string text = path != null
+            ? (File.Exists(path) ? ThaiBraille.Core.Output.BrailleReader.BackTranslateFile(path, bt) : throw new ArgumentException("ไม่พบไฟล์: " + path))
+            : bt.Decode(Str(p, "cells"));
+        return new JsonObject { ["text"] = text };
+    }
+
+    /// <summary>ocr.test {url?, apiKey?, model?} → {ok, message, models[]} (the saved key is used when apiKey is absent).</summary>
+    private JsonNode OcrTest(JsonObject p)
+    {
+        var (ok, msg, models) = ThaiBraille.Core.Import.Ocr.OcrUpdater.TestTyphoon(p["url"]?.GetValue<string>(), p["apiKey"]?.GetValue<string>(), p["model"]?.GetValue<string>());
+        return new JsonObject { ["ok"] = ok, ["message"] = msg, ["models"] = new JsonArray(models.Select(m => (JsonNode)m).ToArray()) };
+    }
+
+    /// <summary>ocr.setKey {key} — saves the Typhoon API key for every program (empty removes it) → {saved}.</summary>
+    private JsonNode OcrSetKey(JsonObject p)
+    {
+        var key = p["key"]?.GetValue<string>() ?? "";
+        ThaiBraille.Core.Import.Ocr.SecretStore.SaveTyphoonKey(key);
+        return new JsonObject { ["saved"] = key.Trim().Length > 0 };
+    }
+
+    private static readonly Lazy<ThaiBraille.Core.Text.ThaiRepair> Repairer = new(() => new ThaiBraille.Core.Text.ThaiRepair(ThaiSegmenter.LoadDefault()));
+
+    /// <summary>text.repair {text, ocr?} → {text, spacesRemoved, marksMoved, marksDropped}</summary>
+    private JsonNode TextRepair(JsonObject p)
+    {
+        var r = Repairer.Value.Repair(Str(p, "text"), p["ocr"]?.GetValue<bool>() ?? false);
+        return new JsonObject { ["text"] = r.Text, ["spacesRemoved"] = r.SpacesRemoved, ["marksMoved"] = r.MarksMoved, ["marksDropped"] = r.MarksDropped };
+    }
+
+    private JsonNode Segment(JsonObject p)
+    {
+        var text = Str(p, "text");
+        var engine = Engine(p["profile"] as JsonObject);
+        var r = engine.Translate(text, Rules(p, engine.Profile.Table));
+        var segs = new JsonArray();
+        foreach (var s in r.Segments.Where(s => s.Kind != SegmentKind.Newline))
+            segs.Add(SegmentJson(s, r));
+        return new JsonObject { ["segments"] = segs, ["joined"] = CorpusRunner.Joined(r.Segments) };
+    }
+
+    private JsonNode Translate(JsonObject p)
+    {
+        var text = Str(p, "text");
+        var engine = Engine(p["profile"] as JsonObject);
+        IReadOnlyList<ParagraphStyle>? styles = p["styles"] is JsonArray sa
+            ? sa.Select(x => Enum.Parse<ParagraphStyle>(x!.GetValue<string>(), true)).ToList() : null;
+        var r = engine.Translate(text, Rules(p, engine.Profile.Table), styles);
+        if (Bool(p, "recordUses", true)) _userRules?.RecordUses(r.AppliedRuleIds.Where(id => id > 0));
+
+        var pages = new JsonArray();
+        var rendered = r.Document.Render(engine.Profile.ReviewMarks).ToList();
+        int li = 0;
+        foreach (var page in r.Document.Pages)
+        {
+            var lines = new JsonArray();
+            foreach (var line in page.Lines)
+            {
+                var spans = new JsonArray();
+                foreach (var s in line.Spans)
+                {
+                    int a = r.OriginalIndex(s.SourceStart);
+                    int b = s.SourceLength > 0 ? r.OriginalIndex(s.SourceStart + s.SourceLength - 1) + 1 : a;
+                    spans.Add(new JsonObject
+                    {
+                        ["cell"] = s.CellStart, ["cells"] = s.CellLength, ["start"] = a, ["length"] = Math.Max(0, b - a),
+                        ["flags"] = Flags(s.Flags), ["ruleId"] = s.RuleId,
+                    });
+                }
+                lines.Add(new JsonObject { ["cells"] = rendered[li++], ["spans"] = spans, ["pageNumber"] = line.IsPageNumber ? true : null });
+            }
+            pages.Add(new JsonObject { ["number"] = page.Number, ["lines"] = lines });
+        }
+
+        var outputs = p["outputs"] as JsonArray;
+        bool Want(string f) => outputs?.Any(o => o?.GetValue<string>() == f) ?? false;
+        return new JsonObject
+        {
+            ["pages"] = pages,
+            ["review"] = new JsonArray(r.ReviewItems.Select(s => (JsonNode)SegmentJson(s, r)).ToArray()),
+            ["appliedRuleIds"] = new JsonArray(r.AppliedRuleIds.Select(x => (JsonNode)x).ToArray()),
+            ["stats"] = new JsonObject
+            {
+                ["pages"] = r.Document.Pages.Count, ["lines"] = r.Document.AllLines.Count(),
+                ["longWordSplits"] = r.Document.LongWordSplits, ["hardSplits"] = r.Document.HardSplits,
+                ["normalized"] = new JsonArray(r.Normalized.Changes.Select(c => (JsonNode)c).ToArray()),
+            },
+            ["unicode"] = Want("unicode") ? BrailleWriters.ToUnicodeText(r.Document, engine.Profile.ReviewMarks) : null,
+            ["brf"] = Want("brf") ? BrailleWriters.ToBrf(r.Document) : null,
+            ["pef"] = Want("pef") ? BrailleWriters.ToPef(r.Document, p["title"]?.GetValue<string>() ?? "document") : null,
+        };
+    }
+
+    private JsonObject SegmentJson(Segment s, TranslationResult r)
+    {
+        int a = r.OriginalIndex(s.Start);
+        int b = s.Length > 0 ? r.OriginalIndex(s.End - 1) + 1 : a;
+        return new JsonObject
+        {
+            ["start"] = a, ["length"] = Math.Max(0, b - a), ["text"] = s.Text, ["kind"] = s.Kind.ToString(),
+            ["flags"] = Flags(s.Flags), ["ruleId"] = s.RuleId, ["replacement"] = s.Replacement,
+        };
+    }
+
+    private static JsonArray Flags(ReviewFlag f) => new(Enum.GetValues<ReviewFlag>()
+        .Where(x => x != ReviewFlag.None && f.HasFlag(x)).Select(x => (JsonNode)x.ToString()).ToArray());
+
+    private JsonNode RulesAdd(JsonObject p)
+    {
+        var store = Store();
+        var word = Str(p, "word");
+        CorrectionRule rule;
+        if (p["text"] is JsonNode t)
+            rule = new CorrectionRule { Kind = RuleKind.Text, Source = word, Result = t.GetValue<string>(), Table = p["table"]?.GetValue<string>() ?? "*" };
+        else
+        {
+            var cells = p["cells"]?.GetValue<string>() ?? (p["dots"] is JsonNode d ? BrailleCells.FromDots(d.GetValue<string>()) : throw new ArgumentException("Give dots, cells or text"));
+            rule = new CorrectionRule { Kind = RuleKind.Braille, Source = word, Result = BrailleCells.Parse(cells),
+                Table = p["table"]?.GetValue<string>() ?? "th-g1.utb", TableVersion = Louis.Version };
+        }
+        var scope = Enum.Parse<RuleScope>(p["scope"]?.GetValue<string>() ?? "User", true);
+        if (scope is RuleScope.Document or RuleScope.Once)
+            throw new ArgumentException("Document/once rules are stored by the client with the document; send them in 'docRules'.");
+        var added = store.Add(rule with
+        {
+            Scope = scope,
+            Status = RuleStatus.Active,   // organisation corrections apply immediately (can be disabled later)
+            CreatedBy = p["by"]?.GetValue<string>() ?? Environment.UserName,
+            Note = p["note"]?.GetValue<string>(),
+        });
+        return RuleJson(added);
+    }
+
+    private JsonNode RulesList(JsonObject p) =>
+        new JsonArray(Store().All(Bool(p, "includeDisabled", false)).Select(r => (JsonNode)RuleJson(r)).ToArray());
+
+    private JsonNode RulesSetStatus(JsonObject p, RuleStatus status)
+    {
+        var id = p["id"]?.GetValue<long>() ?? throw new ArgumentException("id is required");
+        Store().SetStatus(id, status, p["by"]?.GetValue<string>() ?? Environment.UserName, status == RuleStatus.Active ? "approved" : null);
+        return RuleJson(Store().Get(id) ?? throw new ArgumentException($"rule {id} not found"));
+    }
+
+    private JsonNode RulesCheck(JsonObject p)
+    {
+        var table = p["table"]?.GetValue<string>() ?? "th-g1.utb";
+        var engine = new BrailleEngine(new BrailleProfile { Table = table }, _segmenter);
+        var arr = new JsonArray();
+        foreach (var r in Store().All().Where(r => r.Kind == RuleKind.Braille && r.AppliesTo(table)))
+        {
+            var now = engine.TranslateWordRaw(r.Source);
+            arr.Add(new JsonObject { ["id"] = r.Id, ["word"] = r.Source, ["rule"] = r.Result, ["table"] = now, ["redundant"] = now == r.Result });
+        }
+        return arr;
+    }
+
+    private static JsonNode Chord(JsonObject p)
+    {
+        var c = BrailleCells.FromChord(Str(p, "keys"));
+        return new JsonObject { ["cell"] = c.ToString(), ["dots"] = BrailleCells.ToDots(c.ToString()), ["spoken"] = BrailleCells.Speak(c, p["lang"]?.GetValue<string>() != "en") };
+    }
+
+    private JsonNode Shutdown() { _stop.Cancel(); return true; }
+
+    private static JsonObject RuleJson(CorrectionRule r) =>
+        JsonNode.Parse(JsonSerializer.Serialize(r, CorrectionStore.Json))!.AsObject();
+
+    // ---------------- helpers ----------------
+
+    private CorrectionStore Store() => _userRules ?? throw new RpcException(-32001, "No user rules store configured");
+
+    private BrailleEngine Engine(JsonObject? pr)
+    {
+        var p = new BrailleProfile();
+        if (pr is not null)
+        {
+            p = p with
+            {
+                Table = pr["table"]?.GetValue<string>() ?? p.Table,
+                CellsPerLine = pr["width"]?.GetValue<int>() ?? p.CellsPerLine,
+                LinesPerPage = pr["lines"]?.GetValue<int>() ?? p.LinesPerPage,
+                ParagraphIndent = pr["indent"]?.GetValue<int>() ?? p.ParagraphIndent,
+                SpaceBetweenThaiWords = pr["spaceWords"]?.GetValue<bool>() ?? false,
+                ReviewMarks = pr["reviewMarks"]?.GetValue<bool>() ?? false,
+                MarkdownHeadings = pr["markdown"]?.GetValue<bool>() ?? false,
+                PageNumbers = Enum.Parse<PageNumberPosition>(pr["pageNumbers"]?.GetValue<string>() ?? "None", true),
+            };
+            if (pr["paper"]?.GetValue<string>() is string paper && BrailleProfile.Papers.TryGetValue(paper, out var size))
+            {
+                var (c, l) = BrailleProfile.FitPaper(size.W, size.H);
+                p = p with { CellsPerLine = pr["width"] is null ? c : p.CellsPerLine, LinesPerPage = pr["lines"] is null ? l : p.LinesPerPage };
+            }
+        }
+        if (p.CellsPerLine < 4 || p.CellsPerLine > 200 || p.LinesPerPage < 1 || p.LinesPerPage > 200)
+            throw new ArgumentException("width must be 4–200 cells and lines 1–200");
+        if (!new[] { "th-g0.utb", "th-g1.utb", "th-g2.ctb" }.Contains(p.Table))
+            throw new ArgumentException($"Unknown table '{p.Table}'");
+        return new BrailleEngine(p, _segmenter);
+    }
+
+    private RuleSet? Rules(JsonObject p, string table)
+    {
+        var levels = new List<IEnumerable<CorrectionRule>>();
+        if (Bool(p, "useUserRules", true) && _userRules is not null) levels.Add(_userRules.All());
+        if (p["docRules"] is JsonArray doc)
+            levels.Add(JsonSerializer.Deserialize<List<CorrectionRule>>(doc.ToJsonString(), CorrectionStore.Json)!
+                .Select(r => r with { Scope = r.Scope == RuleScope.Once ? RuleScope.Once : RuleScope.Document }));
+        return levels.Count == 0 ? null : RuleSet.Build(table, levels.ToArray());
+    }
+
+    private static string Str(JsonObject p, string k) => p[k]?.GetValue<string>() ?? throw new ArgumentException($"'{k}' is required");
+    private static bool Bool(JsonObject p, string k, bool d) => p[k]?.GetValue<bool>() ?? d;
+
+    public void Dispose() { _userRules?.Dispose(); _stop.Dispose(); }
+}
+
+public sealed class RpcException : Exception
+{
+    public int Code { get; }
+    public RpcException(int code, string message) : base(message) => Code = code;
+}

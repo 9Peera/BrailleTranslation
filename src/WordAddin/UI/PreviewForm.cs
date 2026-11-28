@@ -1,0 +1,237 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Windows.Forms;
+using ThaiBraille.Client;
+using ThaiBraille.WordAddin.Logic;
+
+namespace ThaiBraille.WordAddin.UI
+{
+    public enum PreviewAction { None, GoToSource, InkPrint }
+
+    /// <summary>
+    /// Braille preview: Enter goes to the source in Word, F2 corrects the word under the caret, F8 / Shift+F8 move
+    /// between words to check, Ctrl+D shows the dots of the current cell.
+    /// </summary>
+    public sealed class PreviewForm : Form
+    {
+        private readonly BrailleHost _host;
+        private readonly SourceSnapshot _snap;
+        private readonly TextBox _braille = new TextBox();
+        private readonly ListBox _review = new ListBox();
+        private readonly Label _summary = new Label();
+        private readonly TextBox _where = new TextBox();
+        private readonly List<int[]> _rows = new List<int[]>();   // row -> {page index, line index} or null for headings
+
+        public TranslateResult Result { get; private set; }
+        public PreviewAction ChosenAction { get; private set; }
+        public int GoToStart { get; private set; }
+        public int GoToLength { get; private set; }
+
+        public PreviewForm(BrailleHost host, SourceSnapshot snap, TranslateResult result)
+        {
+            _host = host; _snap = snap; Result = result; GoToStart = -1;
+            Text = "ตัวอย่างอักษรเบรลล์ — " + snap.Title;
+            StartPosition = FormStartPosition.CenterParent;
+            Size = new Size(1000, 680);
+            MinimumSize = new Size(640, 420);
+            KeyPreview = true;
+            Font = new Font("Tahoma", 10f);
+
+            _summary.Dock = DockStyle.Top; _summary.Height = 28; _summary.TextAlign = ContentAlignment.MiddleLeft; _summary.Padding = new Padding(6, 0, 0, 0);
+
+            _braille.Multiline = true; _braille.ReadOnly = true; _braille.WordWrap = false; _braille.ScrollBars = ScrollBars.Both;
+            _braille.Font = new Font(InkRtf.BrailleFont, 18f); _braille.BackColor = Color.White; _braille.Dock = DockStyle.Fill;
+            _braille.AccessibleName = "อักษรเบรลล์"; _braille.HideSelection = false; _braille.TabIndex = 0;
+            _braille.KeyDown += BrailleKeyDown;
+            _braille.KeyUp += (s, e) => UpdateWhere();
+            _braille.MouseUp += (s, e) => UpdateWhere();
+
+            var reviewLabel = new Label { Text = "คำที่ควรตรวจ (&R)", Dock = DockStyle.Top, Height = 24 };
+            _review.Dock = DockStyle.Fill; _review.AccessibleName = "คำที่ควรตรวจ"; _review.IntegralHeight = false;
+            _review.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; ShowReviewItem(); } };
+            _review.DoubleClick += (s, e) => ShowReviewItem();
+            var right = new Panel { Dock = DockStyle.Right, Width = 300, Padding = new Padding(6, 0, 0, 0) };
+            right.Controls.Add(_review); right.Controls.Add(reviewLabel);
+
+            _where.ReadOnly = true; _where.Dock = DockStyle.Bottom; _where.AccessibleName = "ตำแหน่ง"; _where.TabStop = true;
+
+            var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(4), WrapContents = false, AutoScroll = true };
+            buttons.Controls.Add(MakeButton("ไปยังต้นฉบับ (Enter)", GoToSource));
+            buttons.Controls.Add(MakeButton("แก้คำ (F2)", CorrectAtCaret));
+            buttons.Controls.Add(MakeButton("พิมพ์อักษรเบรลล์...", () => Safe(() => _host.Emboss(this, Result, _snap.Title))));
+            buttons.Controls.Add(MakeButton("พิมพ์เครื่องพิมพ์ปกติ", () => { ChosenAction = PreviewAction.InkPrint; Close(); }));
+            buttons.Controls.Add(MakeButton("บันทึก BRF...", () => Safe(() => _host.Save(this, Result, "brf", _snap))));
+            buttons.Controls.Add(MakeButton("บันทึก PEF...", () => Safe(() => _host.Save(this, Result, "pef", _snap))));
+            buttons.Controls.Add(MakeButton("บันทึกข้อความเบรลล์...", () => Safe(() => _host.Save(this, Result, "txt", _snap))));
+            buttons.Controls.Add(MakeButton("ตั้งค่า...", () => Safe(() => { _host.ShowSettings(this); Retranslate(); })));
+            var close = MakeButton("ปิด", Close);
+            buttons.Controls.Add(close);
+            CancelButton = close;
+
+            Controls.Add(_braille);
+            Controls.Add(right);
+            Controls.Add(_where);
+            Controls.Add(buttons);
+            Controls.Add(_summary);
+            Fill(0);
+            Shown += (s, e) => { _braille.Focus(); _braille.Select(0, 0); UpdateWhere(); };
+        }
+
+        private Button MakeButton(string text, System.Action click)
+        {
+            var b = new Button { Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(4, 0, 4, 0) };
+            b.Click += (s, e) => click();
+            return b;
+        }
+
+        private void Safe(System.Action a)
+        {
+            try { a(); }
+            catch (Exception ex) { _host.ShowError(ex); }
+        }
+
+        private void Fill(int keepRow)
+        {
+            _rows.Clear();
+            var lines = new List<string>();
+            for (int p = 0; p < Result.Pages.Count; p++)
+            {
+                lines.Add("── หน้า " + Result.Pages[p].Number + " ──"); _rows.Add(null);
+                for (int l = 0; l < Result.Pages[p].Lines.Count; l++) { lines.Add(Result.Pages[p].Lines[l].Cells); _rows.Add(new[] { p, l }); }
+            }
+            _braille.Lines = lines.ToArray();
+            _review.Items.Clear();
+            foreach (var r in Result.Review) _review.Items.Add(new ReviewEntry(r));
+            var parts = new List<string> { string.Format("{0} หน้า {1} บรรทัด", Result.PageCount, Result.LineCount) };
+            if (Result.Review.Count > 0) parts.Add("ต้องตรวจ " + Result.Review.Count + " คำ");
+            if (Result.HardSplits > 0) parts.Add("ตัดกลางคำ " + Result.HardSplits + " ครั้ง");
+            if (Result.AppliedRuleIds.Count > 0) parts.Add("ใช้คำแก้ " + Result.AppliedRuleIds.Count + " ครั้ง");
+            _summary.Text = string.Join(" · ", parts);
+            if (keepRow > 0 && keepRow < _braille.Lines.Length)
+            {
+                _braille.SelectionStart = _braille.GetFirstCharIndexFromLine(keepRow);
+                _braille.ScrollToCaret();
+            }
+        }
+
+        private sealed class ReviewEntry
+        {
+            public readonly ReviewItem Item;
+            public ReviewEntry(ReviewItem i) { Item = i; }
+            public override string ToString() { return WordText.ReviewLabel(Item.Text, Item.Flags); }
+        }
+
+        // ---- caret ↔ source
+
+        private int CurrentRow { get { return _braille.GetLineFromCharIndex(_braille.SelectionStart); } }
+
+        private bool Caret(out BrailleLine line, out int page, out int cell)
+        {
+            line = null; page = 0; cell = 0;
+            int row = CurrentRow;
+            if (row < 0 || row >= _rows.Count || _rows[row] == null) return false;
+            page = _rows[row][0];
+            line = Result.Pages[page].Lines[_rows[row][1]];
+            cell = _braille.SelectionStart - _braille.GetFirstCharIndexFromLine(row);
+            return true;
+        }
+
+        private static CellSpan SpanAt(BrailleLine line, int cell)
+        {
+            CellSpan best = null;
+            foreach (var s in line.Spans)
+            {
+                if (cell >= s.Cell && cell < s.Cell + Math.Max(1, s.Cells)) return s;
+                if (s.Cell <= cell) best = s;
+            }
+            return best ?? line.Spans.FirstOrDefault();
+        }
+
+        private void UpdateWhere()
+        {
+            BrailleLine line; int page, cell;
+            if (!Caret(out line, out page, out cell)) { _where.Text = ""; return; }
+            var text = string.Format("หน้า {0} บรรทัด {1} ช่อง {2}", Result.Pages[page].Number, _rows[CurrentRow][1] + 1, cell + 1);
+            if (cell < line.Cells.Length) text += ": จุด " + WordText.CellDots(line.Cells[cell]);
+            var span = SpanAt(line, cell);
+            if (span != null && span.Start >= 0 && span.Start + span.Length <= _snap.Text.Length)
+                text += " — " + _snap.Text.Substring(span.Start, span.Length).Trim();
+            _where.Text = text;
+        }
+
+        private void BrailleKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; GoToSource(); }
+            else if (e.KeyCode == Keys.F2) { e.SuppressKeyPress = true; CorrectAtCaret(); }
+            else if (e.KeyCode == Keys.F8) { e.SuppressKeyPress = true; NextReview(e.Shift ? -1 : 1); }
+            else if (e.Control && e.KeyCode == Keys.D) { e.SuppressKeyPress = true; UpdateWhere(); _where.Focus(); }
+        }
+
+        private void GoToSource()
+        {
+            BrailleLine line; int page, cell;
+            if (!Caret(out line, out page, out cell)) return;
+            var span = SpanAt(line, cell);
+            if (span == null) return;
+            GoToStart = span.Start; GoToLength = span.Length;
+            ChosenAction = PreviewAction.GoToSource;
+            Close();
+        }
+
+        private void CorrectAtCaret()
+        {
+            BrailleLine line; int page, cell;
+            string word = "";
+            if (Caret(out line, out page, out cell))
+            {
+                var span = SpanAt(line, cell);
+                if (span != null && span.Start >= 0 && span.Start + span.Length <= _snap.Text.Length)
+                    word = _snap.Text.Substring(span.Start, span.Length).Trim();
+            }
+            Safe(() =>
+            {
+                if (_host.Correct(this, _snap, word)) Retranslate();
+            });
+        }
+
+        private void Retranslate()
+        {
+            int row = CurrentRow;
+            Result = _host.Translate(_snap);
+            Fill(row);
+            UpdateWhere();
+        }
+
+        private void NextReview(int dir)
+        {
+            if (_review.Items.Count == 0) { _where.Text = "ไม่มีคำที่ต้องตรวจ"; return; }
+            int i = _review.SelectedIndex + dir;
+            if (i < 0) i = _review.Items.Count - 1;
+            if (i >= _review.Items.Count) i = 0;
+            _review.SelectedIndex = i;
+            ShowReviewItem();
+        }
+
+        private void ShowReviewItem()
+        {
+            var entry = _review.SelectedItem as ReviewEntry;
+            if (entry == null) return;
+            for (int row = 0; row < _rows.Count; row++)
+            {
+                if (_rows[row] == null) continue;
+                var line = Result.Pages[_rows[row][0]].Lines[_rows[row][1]];
+                foreach (var s in line.Spans)
+                    if (entry.Item.Start >= s.Start && entry.Item.Start < s.Start + Math.Max(1, s.Length))
+                    {
+                        _braille.Focus();
+                        _braille.Select(_braille.GetFirstCharIndexFromLine(row) + s.Cell, Math.Max(1, s.Cells));
+                        _braille.ScrollToCaret();
+                        UpdateWhere();
+                        return;
+                    }
+            }
+        }
+    }
+}

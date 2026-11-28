@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Standalone Thai Braille Studio (Windows): opens text files (for Notepad users) and is the dialog host the
+       Notepad++ plugin starts. Shares the Word add-in's dialogs and logic (linked sources). Not in the .sln. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>ThaiBrailleStudio</AssemblyName>
+    <RootNamespace>ThaiBraille.Studio</RootNamespace>
+    <LangVersion>10</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <Version>0.1.0</Version>
+    <Product>Thai Braille Studio</Product>
+    <Authors>Peera Pilarit</Authors>
+    <Copyright>GPL-2.0</Copyright>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\BrailleCore.Client\BrailleCoreClient.cs" Link="Shared\BrailleCoreClient.cs" />
+    <Compile Include="..\WordAddin\BrailleHost.cs" Link="Shared\BrailleHost.cs" />
+    <Compile Include="..\WordAddin\RawPrinter.cs" Link="Shared\RawPrinter.cs" />
+    <Compile Include="..\WordAddin\SettingsStore.cs" Link="Shared\SettingsStore.cs" />
+    <Compile Include="..\WordAddin\Logic\*.cs" Link="Shared\Logic\%(Filename)%(Extension)" />
+    <Compile Include="..\WordAddin\UI\*.cs" Link="Shared\UI\%(Filename)%(Extension)" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.Security" />
+  </ItemGroup>
+</Project>

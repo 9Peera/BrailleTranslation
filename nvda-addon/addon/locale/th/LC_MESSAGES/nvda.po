@@ -1,0 +1,223 @@
+# Thai translation of ThaiBraille Studio NVDA add-on.
+# Copyright (C) 2026 Peera Pilarit
+# This file is distributed under the GNU General Public License version 2.
+msgid ""
+msgstr ""
+"Project-Id-Version: thaiBrailleStudio 0.1.0\n"
+"Language: th\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "ThaiBraille Studio"
+msgstr "ThaiBraille Studio"
+
+msgid "Still working, please wait"
+msgstr "กำลังทำงานอยู่ กรุณารอสักครู่"
+
+msgid "Braille translation failed"
+msgstr "แปลอักษรเบรลล์ไม่สำเร็จ"
+
+msgid "Translates the selection, or the whole document, into braille and opens the braille preview"
+msgstr "แปลข้อความที่เลือก หรือทั้งเอกสาร เป็นอักษรเบรลล์ แล้วเปิดหน้าต่างพรีวิว"
+
+msgid "No text to translate here"
+msgstr "ไม่มีข้อความให้แปลที่นี่"
+
+msgid "Translating to braille"
+msgstr "กำลังแปลเป็นอักษรเบรลล์"
+
+msgid "Translates the text on the clipboard into braille and opens the braille preview"
+msgstr "แปลข้อความในคลิปบอร์ดเป็นอักษรเบรลล์ แล้วเปิดหน้าต่างพรีวิว"
+
+msgid "There is no text on the clipboard"
+msgstr "ไม่มีข้อความในคลิปบอร์ด"
+
+msgid "Braille preview — ThaiBraille Studio"
+msgstr "พรีวิวอักษรเบรลล์ — ThaiBraille Studio"
+
+msgid "Page"
+msgstr "หน้า"
+
+msgid "&Braille"
+msgstr "อักษรเบรลล์ (&B)"
+
+msgid "Words to &review"
+msgstr "คำที่ต้องตรวจ (&R)"
+
+msgid "&Go to source word"
+msgstr "ไปที่คำต้นฉบับ (&G)"
+
+msgid "&Correct word..."
+msgstr "แก้คำ... (&C)"
+
+msgid "&Save braille file..."
+msgstr "บันทึกไฟล์เบรลล์... (&S)"
+
+msgid "Close"
+msgstr "ปิด"
+
+msgid "No source word here"
+msgstr "ตำแหน่งนี้ไม่มีคำต้นฉบับ"
+
+msgid "Could not move to the source word"
+msgstr "ไปที่คำต้นฉบับไม่ได้"
+
+msgid "Could not save the correction: {error}"
+msgstr "บันทึกคำแก้ไม่สำเร็จ: {error}"
+
+msgid "Correction saved, translating again"
+msgstr "บันทึกคำแก้แล้ว กำลังแปลใหม่"
+
+msgid "Braille ready file (*.brf)|*.brf|Portable Embosser Format (*.pef)|*.pef|Unicode braille text (*.txt)|*.txt"
+msgstr "ไฟล์ BRF สำหรับเครื่องพิมพ์ (*.brf)|*.brf|Portable Embosser Format (*.pef)|*.pef|ข้อความอักษรเบรลล์ Unicode (*.txt)|*.txt"
+
+msgid "Save braille file"
+msgstr "บันทึกไฟล์อักษรเบรลล์"
+
+msgid "Saved {file}"
+msgstr "บันทึกแล้ว {file}"
+
+msgid "Could not save the braille file"
+msgstr "บันทึกไฟล์อักษรเบรลล์ไม่สำเร็จ"
+
+msgid "Deleted {cell}"
+msgstr "ลบ {cell}"
+
+msgid "Empty"
+msgstr "ว่าง"
+
+msgid "Correct braille translation"
+msgstr "แก้คำแปลอักษรเบรลล์"
+
+msgid "&Word"
+msgstr "คำ (&W)"
+
+msgid "Current braille: {cells} (dots {dots})"
+msgstr "เบรลล์ปัจจุบัน: {cells} (จุด {dots})"
+
+msgid "Correct by"
+msgstr "แก้โดย"
+
+msgid "typing braille with six keys (F D S J K L)"
+msgstr "พิมพ์อักษรเบรลล์ 6 จุด (F D S J K L)"
+
+msgid "typing the correct word (use | to separate words)"
+msgstr "พิมพ์คำที่ถูก (ใช้ | แยกคำ)"
+
+msgid "&Braille (six keys)"
+msgstr "อักษรเบรลล์ 6 จุด (&B)"
+
+msgid "Correct &text"
+msgstr "ข้อความที่ถูก (&T)"
+
+msgid "Remember"
+msgstr "จดจำ"
+
+msgid "this session only"
+msgstr "เฉพาะครั้งนี้"
+
+msgid "for all my documents"
+msgstr "ทุกเอกสารของฉัน"
+
+msgid "for the whole organisation"
+msgstr "ทั้งองค์กร"
+
+msgid "Enter one word to correct"
+msgstr "ใส่คำที่จะแก้ 1 คำ"
+
+msgid "Type the braille with F D S J K L first"
+msgstr "พิมพ์อักษรเบรลล์ด้วยปุ่ม F D S J K L ก่อน"
+
+msgid "Braille &table"
+msgstr "ตารางอักษรเบรลล์ (&T)"
+
+msgid "&Paper"
+msgstr "กระดาษ (&P)"
+
+msgid "Cells per line (0 = from paper)"
+msgstr "จำนวนช่องต่อบรรทัด (0 = ตามกระดาษ)"
+
+msgid "Lines per page (0 = from paper)"
+msgstr "จำนวนบรรทัดต่อหน้า (0 = ตามกระดาษ)"
+
+msgid "Braille page &numbers"
+msgstr "เลขหน้าอักษรเบรลล์ (&N)"
+
+msgid "none"
+msgstr "ไม่มี"
+
+msgid "bottom right"
+msgstr "มุมล่างขวา"
+
+msgid "top right"
+msgstr "มุมบนขวา"
+
+msgid "Put a blank cell between Thai &words"
+msgstr "เว้นช่องว่างระหว่างคำไทย (&W)"
+
+msgid "Mark words to review with dots 7 and 8 in the &preview"
+msgstr "ทำเครื่องหมายคำที่ต้องตรวจด้วยจุด 7 และ 8 ในพรีวิว (&P)"
+
+msgid "BrailleCore program (tbs.exe, empty = built in)"
+msgstr "โปรแกรม BrailleCore (tbs.exe, เว้นว่าง = ที่มากับส่วนเสริม)"
+
+msgid "&Browse..."
+msgstr "เลือก... (&B)"
+
+msgid "BrailleCore program"
+msgstr "โปรแกรม BrailleCore"
+
+msgid "Opens a document (PDF, scanned page, EPUB, DAISY, Word, web page) to translate into braille, or a braille file (BRF, PEF) to read as print"
+msgstr "เปิดเอกสาร (PDF, หน้าสแกน, EPUB, DAISY, Word, เว็บเพจ) เพื่อแปลเป็นอักษรเบรลล์ หรือเปิดไฟล์อักษรเบรลล์ (BRF, PEF) เพื่ออ่านเป็นตัวพิมพ์"
+
+msgid "Open a document or a braille file"
+msgstr "เปิดเอกสารหรือไฟล์อักษรเบรลล์"
+
+msgid "Reading braille file"
+msgstr "กำลังอ่านไฟล์อักษรเบรลล์"
+
+msgid "Braille file as print: {name}"
+msgstr "ไฟล์อักษรเบรลล์เป็นตัวพิมพ์: {name}"
+
+msgid "Could not read the braille file"
+msgstr "อ่านไฟล์อักษรเบรลล์ไม่ได้"
+
+msgid "Importing document"
+msgstr "กำลังนำเข้าเอกสาร"
+
+msgid "Could not import the document"
+msgstr "นำเข้าเอกสารไม่ได้"
+
+msgid "&OCR for scanned PDFs and images"
+msgstr "&OCR สำหรับ PDF สแกนและภาพ"
+
+msgid "automatic (Typhoon when set up, otherwise Tesseract)"
+msgstr "อัตโนมัติ (Typhoon ถ้าตั้งค่าไว้ ไม่เช่นนั้น Tesseract)"
+
+msgid "Typhoon OCR"
+msgstr "Typhoon OCR"
+
+msgid "Tesseract (offline)"
+msgstr "Tesseract (ออฟไลน์)"
+
+msgid "no OCR"
+msgstr "ไม่ใช้ OCR"
+
+msgid "Typhoon server (empty = api.opentyphoon.ai)"
+msgstr "เซิร์ฟเวอร์ Typhoon (ว่าง = api.opentyphoon.ai)"
+
+msgid "Typhoon model (empty = automatic)"
+msgstr "โมเดล Typhoon (ว่าง = เลือกอัตโนมัติ)"
+
+msgid "Typhoon API &key (empty = keep the saved key)"
+msgstr "API &key ของ Typhoon (ว่าง = ใช้ key ที่บันทึกไว้)"
+
+msgid "&Test the Typhoon connection"
+msgstr "&ทดสอบการเชื่อมต่อ Typhoon"
+
+msgid "How to connect Typhoon OCR (&guide)"
+msgstr "วิธีเชื่อมต่อ Typhoon OCR (&คู่มือ)"
+
+msgid "Get an API key (playground.opentyphoon.ai)"
+msgstr "ขอ API key (playground.opentyphoon.ai)"
