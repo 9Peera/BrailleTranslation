@@ -12,7 +12,7 @@ namespace ThaiBraille.Core.Output;
 /// </summary>
 public static class BrailleReader
 {
-    public sealed record Paragraph(List<string> Lines, bool Heading) { public string Cells => string.Join("\u2800", Lines); }
+    public sealed record Paragraph(List<string> Lines, bool Heading, bool PrintPage = false) { public string Cells => string.Join("\u2800", Lines); }
 
     public static List<List<string>> ReadPages(string path)
     {
@@ -48,22 +48,37 @@ public static class BrailleReader
         return sb.ToString();
     }
 
+    private const string Num = "⠠?⠼[⠁⠃⠉⠙⠑⠋⠛⠓⠊⠚]+";
+
     public static List<Paragraph> Paragraphs(List<List<string>> pages, int indent = 2)
     {
         var paras = new List<Paragraph>();
-        int width = pages.SelectMany(p => p).Select(l => l.TrimEnd('⠀').Length).DefaultIfEmpty(40).Max();
+        var all = pages.SelectMany(p => p).Select(l => l.TrimEnd('⠀')).Where(l => l.Length > 0).ToList();
+        int width = all.Select(l => l.Length).DefaultIfEmpty(40).Max();
+        // The left margin: the smallest indent of the text lines (page numbers sit far right and do not count).
+        var leads = all.Select(l => l.Length - l.TrimStart('⠀').Length).Where(n => n < width / 2).ToList();
+        int margin = leads.DefaultIfEmpty(0).Min();
+        // Every line a paragraph start (one-line paragraphs): the smallest indent includes the paragraph indent.
+        if (margin >= indent && !leads.Contains(margin + indent)) margin -= indent;
         List<string>? cur = null;
         void Flush() { if (cur != null && cur.Count > 0) paras.Add(new Paragraph(cur, false)); cur = null; }
         foreach (var page in pages)
+        {
+            int first = page.FindIndex(l => l.Trim('⠀').Length > 0), last = page.FindLastIndex(l => l.Trim('⠀').Length > 0);
             for (int li = 0; li < page.Count; li++)
             {
                 var raw = page[li].TrimEnd('⠀');
                 var body = raw.TrimStart('⠀');
-                int lead = raw.Length - body.Length;
+                int lead = raw.Length - body.Length - margin;
                 if (body.Length == 0) { Flush(); continue; }
-                // page number: far to the right, digits only, first or last line of the page
-                bool edge = li == 0 || li == page.Count - 1;
-                if (edge && lead >= width / 2 && Regex.IsMatch(body, "^⠠?⠼[⠁⠃⠉⠙⠑⠋⠛⠓⠊⠚]+$")) continue;
+                // page numbers: first or last line of the page, digits only at the right (a print page number may
+                // stand at the left of the same line)
+                bool edge = li == first || li == last;
+                if (edge && lead >= width / 2 - margin && Regex.IsMatch(body, "^" + Num + "$")) continue;
+                if (edge && Regex.IsMatch(body, "^" + Num + "⠀{3,}" + Num + "$")) continue;
+                // print page change line: dots 3-6 across, then the print page number → [[หน้า n]]
+                var pp = Regex.Match(body, "^⠤{3,}⠀(.+)$");
+                if (pp.Success) { Flush(); paras.Add(new Paragraph(new List<string> { pp.Groups[1].Value }, false, PrintPage: true)); continue; }
                 if (lead > indent + 1 && Math.Abs(lead - (width - raw.Length)) <= 2)
                 {
                     Flush(); paras.Add(new Paragraph(new List<string> { body }, true)); continue;   // centred: heading
@@ -71,6 +86,7 @@ public static class BrailleReader
                 if (lead == indent || cur == null) { Flush(); cur = new List<string> { body }; continue; }
                 cur.Add(body);   // continuation: the formatter broke the line at a space or between Thai words
             }
+        }
         Flush();
         return paras;
     }
@@ -92,6 +108,7 @@ public static class BrailleReader
                 text.Append(t);
             }
             if (text.Length == 0) continue;
+            if (p.PrintPage) { sb.Append("[[หน้า ").Append(text.ToString().Trim()).Append("]]\n"); continue; }
             if (p.Heading) sb.Append("# ");
             sb.Append(text).Append('\n');
         }
