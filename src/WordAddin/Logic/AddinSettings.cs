@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace ThaiBraille.WordAddin.Logic
 {
@@ -9,11 +10,16 @@ namespace ThaiBraille.WordAddin.Logic
     public sealed class AddinSettings
     {
         public string Table = "th-g1.utb";          // grade 1 is the default
-        public string Paper = "a4";
+        public string Paper = "a4";                  // file paper type (also the ink print size)
         public int Width;                            // 0 = from paper
         public int Lines;                            // 0 = from paper
         public int Indent = 2;
-        public string PageNumbers = "BottomRight";
+        public string PageNumbers = "TopRight";      // braille page number: top right by default
+        public string PrintPages = "Line";           // print page references ([[หน้า n]] markers)
+        public int MarginTop = 1, MarginBottom;      // lines (defaults: A4)
+        public int MarginLeft = 1, MarginRight = 1;  // cells
+        public string PrintPageShortcut = DefaultPrintPageShortcut;   // Word: insert a print page reference
+        public const string DefaultPrintPageShortcut = "Ctrl+Alt+Shift+P";
         public bool SpaceWords;
         public bool ReviewMarks;
         public string Embosser = "";                 // Windows printer name (Index driver or Generic / Text Only)
@@ -33,23 +39,42 @@ namespace ThaiBraille.WordAddin.Logic
         public static readonly string[] OcrEngineNames = { "อัตโนมัติ (Typhoon ถ้าตั้งค่าไว้ ไม่เช่นนั้น Tesseract)", "Typhoon OCR", "Tesseract (ออฟไลน์)", "ไม่ใช้ OCR" };
 
         public static readonly string[] Tables = { "th-g1.utb", "th-g2.ctb", "th-g0.utb" };
-        public static readonly string[] TableNames = { "ไทยเกรด 1 (ค่าเริ่มต้น)", "ไทยเกรด 2 (อักษรย่อ)", "ไทยเกรด 0 (ทีละตัวอักษร)" };
-        public static readonly string[] Papers = { "a4", "braille-11x11.5", "letter", "a4-landscape", "tractor-11x8.5" };
-        public static readonly string[] PaperNames = { "A4 (210 × 297 มม.)", "กระดาษเบรลล์ 11 × 11.5 นิ้ว", "Letter (8.5 × 11 นิ้ว)", "A4 แนวนอน", "กระดาษต่อเนื่อง 11 × 8.5 นิ้ว" };
+        public static readonly string[] TableNames = { "ไทยเกรด 1 (ค่าเริ่มต้น)", "ไทยเกรด 2 (อักษรย่อ)", "ไทยเกรด 0 (แปลตามอักษรตัวพิมพ์)" };
+        /// <summary>Paper types for "ส่งออกเป็นไฟล์อักษรเบรลล์" (ids also understood by the translator service).</summary>
+        public static readonly string[] Papers = Embossers.FilePapers.Select(p => p.Id).ToArray();
         public static readonly string[] PageNumberModes = { "None", "BottomRight", "TopRight" };
-        public static readonly string[] PageNumberNames = { "ไม่ใส่เลขหน้า", "มุมขวาล่าง", "มุมขวาบน" };
+        public static readonly string[] PageNumberNames = { "ไม่ใส่เลขหน้า", "มุมขวาล่าง", "มุมขวาบน (ค่าเริ่มต้น)" };
+        public static readonly string[] PrintPageModes = { "None", "Line", "TopCorner", "Both" };
+        public static readonly string[] PrintPageNames =
+        {
+            "ไม่ใส่หน้าอ้างอิงตาดี",
+            "บรรทัดคั่นหน้า: เส้นจุด 3-6 ตามด้วยเลขหน้าตาดี (ค่าเริ่มต้น)",
+            "มุมบนของหน้าอักษรเบรลล์ (ขวาบน หรือซ้ายบนเมื่อเลขหน้าอักษรเบรลล์อยู่ขวาบน)",
+            "ทั้งบรรทัดคั่นหน้าและมุมบน",
+        };
 
-        /// <summary>Paper size in millimetres (for ink print page setup).</summary>
+        /// <summary>Paper size in millimetres (for ink print page setup; a booklet prints one page per half sheet).</summary>
         public static (double W, double H) PaperSize(string paper)
         {
-            switch (paper)
+            var p = Embossers.FilePapers.FirstOrDefault(x => x.Id == paper) ?? Embossers.FilePapers[0];
+            return (p.WidthMm, p.HeightMm);
+        }
+
+        /// <summary>The paper in use: the file paper type, or the embosser model's paper.</summary>
+        public EmbosserPaper SelectedPaper
+        {
+            get
             {
-                case "braille-11x11.5": return (279.4, 292.1);
-                case "letter": return (215.9, 279.4);
-                case "a4-landscape": return (297, 210);
-                case "tractor-11x8.5": return (279.4, 215.9);
-                default: return (210, 297);
+                return Model.Id == "generic" ? (Embossers.FilePapers.FirstOrDefault(x => x.Id == Paper) ?? Embossers.FilePapers[0])
+                                             : Embossers.FindPaper(Model, EmbosserPaper);
             }
+        }
+
+        /// <summary>Margins = the paper's well-centred defaults.</summary>
+        public void UsePaperMargins()
+        {
+            var p = SelectedPaper;
+            MarginTop = p.Top; MarginBottom = p.Bottom; MarginLeft = p.Left; MarginRight = p.Right;
         }
 
         public Dictionary<string, string> ToDictionary()
@@ -63,6 +88,9 @@ namespace ThaiBraille.WordAddin.Logic
                 ["Interline"] = Interline ? "1" : "0", ["ServerPath"] = ServerPath ?? "",
                 ["OcrEngine"] = OcrEngine ?? "auto", ["OcrUrl"] = OcrUrl ?? "", ["OcrModel"] = OcrModel ?? "", ["TesseractPath"] = TesseractPath ?? "", ["AutoUpdateOcr"] = AutoUpdateOcr ? "1" : "0",
                 ["EmbosserModel"] = EmbosserId ?? "generic", ["EmbosserPaper"] = EmbosserPaper ?? "", ["Duplex"] = Duplex ? "1" : "0",
+                ["PrintPages"] = PrintPages ?? "Line", ["PrintPageShortcut"] = PrintPageShortcut ?? "",
+                ["MarginTop"] = MarginTop.ToString(ci), ["MarginBottom"] = MarginBottom.ToString(ci),
+                ["MarginLeft"] = MarginLeft.ToString(ci), ["MarginRight"] = MarginRight.ToString(ci),
             };
         }
 
@@ -91,6 +119,14 @@ namespace ThaiBraille.WordAddin.Logic
             if (d.TryGetValue("OcrModel", out v)) s.OcrModel = (v ?? "").Trim();
             if (d.TryGetValue("TesseractPath", out v)) s.TesseractPath = (v ?? "").Trim();
             s.AutoUpdateOcr = Bool(d, "AutoUpdateOcr", true);
+            if (d.TryGetValue("PrintPages", out v) && Array.IndexOf(PrintPageModes, v) >= 0) s.PrintPages = v;
+            if (d.TryGetValue("PrintPageShortcut", out v)) s.PrintPageShortcut = v == "" || Shortcut.TryParse(v, out _, out _) ? v : DefaultPrintPageShortcut;
+            if (d.ContainsKey("MarginTop"))
+            {
+                s.MarginTop = Int(d, "MarginTop", 0, 0, 20); s.MarginBottom = Int(d, "MarginBottom", 0, 0, 20);
+                s.MarginLeft = Int(d, "MarginLeft", 0, 0, 20); s.MarginRight = Int(d, "MarginRight", 0, 0, 20);
+            }
+            else s.UsePaperMargins();        // settings from before margins existed
             return s;
         }
 
@@ -110,17 +146,23 @@ namespace ThaiBraille.WordAddin.Logic
 
         public EmbosserModel Model { get { return Embossers.Find(EmbosserId); } }
 
-        /// <summary>Cells per line: the explicit value, else the embosser paper's (0 = translator picks from Paper).</summary>
-        public int EffectiveCells { get { return Width > 0 ? Width : (Model.Id != "generic" ? Embossers.FindPaper(Model, EmbosserPaper).Cells : 0); } }
-        public int EffectiveLines { get { return Lines > 0 ? Lines : (Model.Id != "generic" ? Embossers.FindPaper(Model, EmbosserPaper).Lines : 0); } }
+        /// <summary>Characters of text per line: the explicit value, else what the paper holds inside the margins.</summary>
+        public int TextCells { get { return Width > 0 ? Width : Math.Max(1, SelectedPaper.Cells - MarginLeft - MarginRight); } }
+        public int TextLines { get { return Lines > 0 ? Lines : Math.Max(1, SelectedPaper.Lines - MarginTop - MarginBottom); } }
+        /// <summary>Whole line / page including the margins (what the embosser is set to).</summary>
+        public int EffectiveCells { get { return MarginLeft + TextCells + MarginRight; } }
+        public int EffectiveLines { get { return MarginTop + TextLines + MarginBottom; } }
+        public bool Booklet { get { return SelectedPaper.Booklet; } }
 
         /// <summary>The profile sent to the BrailleCore service.</summary>
         public ThaiBraille.Client.BrailleProfileOptions ToProfile()
         {
             return new ThaiBraille.Client.BrailleProfileOptions
             {
-                Table = Table, Paper = Paper, Indent = Indent, PageNumbers = PageNumbers, SpaceWords = SpaceWords,
-                ReviewMarks = ReviewMarks, Width = EffectiveCells > 0 ? EffectiveCells : (int?)null, Lines = EffectiveLines > 0 ? EffectiveLines : (int?)null,
+                Table = Table, Indent = Indent, PageNumbers = PageNumbers, SpaceWords = SpaceWords,
+                ReviewMarks = ReviewMarks, PrintPages = PrintPages ?? "Line",
+                MarginTop = MarginTop, MarginBottom = MarginBottom, MarginLeft = MarginLeft, MarginRight = MarginRight,
+                Width = TextCells, Lines = TextLines,
             };
         }
     }

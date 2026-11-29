@@ -16,14 +16,18 @@ namespace ThaiBraille.WordAddin
         public const string ProgIdName = "ThaiBrailleStudio.WordAddin";
 
         private AddinController _ctl;
+        private KeyboardShortcut _printPageKey;
 
         public void OnConnection(object Application, ext_ConnectMode ConnectMode, object AddInInst, ref Array custom)
         {
             _ctl = new AddinController(Application);
+            try { _printPageKey = new KeyboardShortcut(() => _ctl == null ? "" : _ctl.Settings.PrintPageShortcut, () => Run(c => c.InsertPrintPage())); }
+            catch { }   // no shortcut, the ribbon button still works
         }
 
         public void OnDisconnection(ext_DisconnectMode RemoveMode, ref Array custom)
         {
+            if (_printPageKey != null) { _printPageKey.Dispose(); _printPageKey = null; }
             if (_ctl != null) { _ctl.Dispose(); _ctl = null; }
             GC.Collect();
             GC.WaitForPendingFinalizers();
@@ -49,6 +53,7 @@ namespace ThaiBraille.WordAddin
         public void OnRibbonLoad(object ribbon) { }
         public void OnTranslate(object control) { Run(c => c.TranslateAndPreview()); }
         public void OnCorrectWord(object control) { Run(c => c.CorrectSelectedWord()); }
+        public void OnInsertPrintPage(object control) { Run(c => c.InsertPrintPage()); }
         public void OnEmboss(object control) { Run(c => c.EmbossDirect()); }
         public void OnInkPrint(object control) { Run(c => c.InkPrintDirect()); }
         public void OnSaveBrf(object control) { Run(c => c.SaveDirect("brf")); }

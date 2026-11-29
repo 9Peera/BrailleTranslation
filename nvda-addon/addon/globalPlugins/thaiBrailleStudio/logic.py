@@ -10,18 +10,34 @@ BLANK = "⠀"
 CHORD_BITS = {"f": 1, "d": 2, "s": 4, "j": 8, "k": 16, "l": 32, "a": 64, ";": 128}
 
 TABLES = (
-	("th-g0.utb", "ไทยไม่ย่อ", "Thai uncontracted"),
-	("th-g1.utb", "ไทยย่อบางส่วน", "Thai partly contracted"),
-	("th-g2.ctb", "ไทยย่อเต็ม", "Thai fully contracted"),
+	("th-g0.utb", "ไทยเกรด 0 (แปลตามอักษรตัวพิมพ์)", "Thai grade 0 (letter for letter, as in print)"),
+	("th-g1.utb", "ไทยเกรด 1 (ค่าเริ่มต้น)", "Thai grade 1 (default)"),
+	("th-g2.ctb", "ไทยเกรด 2 (อักษรย่อ)", "Thai grade 2 (contracted)"),
 )
 
-PAPERS = (
-	("braille-11x11.5", "กระดาษเบรลล์ 11 x 11.5 นิ้ว", "Braille paper 11 x 11.5 in"),
-	("a4", "A4 แนวตั้ง", "A4 portrait"),
-	("a4-landscape", "A4 แนวนอน", "A4 landscape"),
-	("letter", "Letter", "Letter"),
-	("tractor-11x8.5", "กระดาษต่อเนื่อง 11 x 8.5 นิ้ว", "Tractor feed 11 x 8.5 in"),
-)
+# Paper types: id, Thai name, English name, default margins (top, bottom, left, right). The same table as
+# BrailleProfile.Papers in the translator (cells × lines per page and these margins).
+_P, _L, _B = ("แนวตั้ง", "portrait"), ("แนวนอน", "landscape"), ("บุ๊กเล็ต (แผ่นแนวนอน พับครึ่ง)", "booklet (landscape sheet folded in half)")
+PAPERS = tuple((pid, "%s — %s" % (th, o[0]), "%s — %s" % (en, o[1]), m) for pid, th, en, o, m in (
+	("a4", "A4 (210 × 297 มม.)", "A4 (210 × 297 mm)", _P, (1, 0, 1, 1)),
+	("a4-landscape", "A4 (297 × 210 มม.)", "A4 (297 × 210 mm)", _L, (1, 0, 3, 3)),
+	("a3", "A3 (297 × 420 มม.)", "A3 (297 × 420 mm)", _P, (1, 0, 3, 3)),
+	("a3-landscape", "A3 (420 × 297 มม.)", "A3 (420 × 297 mm)", _L, (1, 0, 3, 3)),
+	("letter", "Letter (8.5 × 11 นิ้ว)", "Letter (8.5 × 11 in)", _P, (1, 0, 1, 0)),
+	("letter-landscape", "Letter (11 × 8.5 นิ้ว)", "Letter (11 × 8.5 in)", _L, (1, 1, 2, 1)),
+	("braille-11x11.5", "กระดาษอักษรเบรลล์ 11 × 11.5 นิ้ว", "Braille paper 11 × 11.5 in", _P, (1, 1, 2, 1)),
+	("braille-11.5x11", "กระดาษอักษรเบรลล์ 11.5 × 11 นิ้ว", "Braille paper 11.5 × 11 in", _L, (1, 0, 3, 2)),
+	("tractor-11x8.5", "กระดาษต่อเนื่อง 11 × 8.5 นิ้ว", "Tractor feed 11 × 8.5 in", _L, (1, 1, 2, 1)),
+	("a4-booklet", "A4 (แผ่น 297 × 210 มม. หน้าละ 148 × 210 มม.)", "A4 (sheet 297 × 210 mm, pages 148 × 210 mm)", _B, (1, 0, 2, 0)),
+	("a3-booklet", "A3 (แผ่น 420 × 297 มม. หน้าละ 210 × 297 มม.)", "A3 (sheet 420 × 297 mm, pages 210 × 297 mm)", _B, (1, 1, 3, 2)),
+	("letter-booklet", "Letter (แผ่น 11 × 8.5 นิ้ว หน้าละ 5.5 × 8.5 นิ้ว)", "Letter (sheet 11 × 8.5 in, pages 5.5 × 8.5 in)", _B, (1, 0, 2, 0)),
+	("tabloid-booklet", "11 × 17 นิ้ว (หน้าละ 8.5 × 11 นิ้ว)", "11 × 17 in (pages 8.5 × 11 in)", _B, (1, 0, 3, 1)),
+	("braille-booklet", "กระดาษอักษรเบรลล์ (แผ่น 11.5 × 11 นิ้ว หน้าละ 5.75 × 11 นิ้ว)", "Braille paper (sheet 11.5 × 11 in, pages 5.75 × 11 in)", _B, (1, 0, 2, 0)),
+	("tractor-booklet", "กระดาษต่อเนื่อง (แผ่น 11 × 8.5 นิ้ว หน้าละ 5.5 × 8.5 นิ้ว)", "Tractor feed (sheet 11 × 8.5 in, pages 5.5 × 8.5 in)", _B, (1, 0, 2, 0)),
+))
+
+PRINT_PAGES = ("None", "Line", "TopCorner", "Both")
+PRINT_PAGE_MARKER = "[[หน้า %s]]"
 
 FLAG_TEXT = {
 	"SegmentationDisputed": ("ตัวตัดคำเห็นไม่ตรงกัน", "segmentation disputed"),
@@ -161,7 +177,8 @@ class PreviewModel:
 		lines: list[str] = []
 		for pi, page in enumerate(result.get("pages", [])):
 			if pi > 0:
-				lines.append("--- %s %d ---" % (page_label, page["number"]))
+				# An empty line only: text such as "--- Page 2 ---" shows as junk cells on a braille display.
+				lines.append("")
 				self.rows.append(None)
 				self.row_page.append(page["number"])
 			for ln in page["lines"]:
@@ -289,3 +306,13 @@ def import_summary(imp: dict) -> str:
 TYPHOON_GUIDE_URL = "https://github.com/9Peera/BrailleTranslation/blob/main/docs/typhoon-ocr.md"
 TYPHOON_KEY_URL = "https://playground.opentyphoon.ai"
 OCR_ENGINES = ("auto", "typhoon", "tesseract", "none")
+
+
+def next_print_page(text: str) -> str:
+	"""The page after the last [[หน้า n]] marker in text ("1" if none; the same label if it is not a number)."""
+	import re
+	ms = re.findall(r"\[\[\s*(?:หน้าตาดี|หน้าอ้างอิงตาดี|หน้า|page|p)\s*([^\]\s]{1,12})\s*\]\]", text or "", re.I)
+	if not ms:
+		return "1"
+	last = ms[-1].translate({0x0E50 + i: ord("0") + i for i in range(10)})
+	return str(int(last) + 1) if last.isdigit() else ms[-1]

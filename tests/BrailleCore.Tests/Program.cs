@@ -192,6 +192,53 @@ t.Test("page numbers in braille on every page, body lines reduced by one", () =>
     T.Eq(Raw("th-g1.utb", "12"), e.PageNumberCells(12));
 });
 
+t.Test("print page references: change line, top corner, both; markers never translated; routing kept", () =>
+{
+    const string text = "หน้าแรกของหนังสือ มีข้อความสั้นๆ\n[[หน้า 2]]\nเริ่มหน้าสอง แล้วเปลี่ยนกลางย่อหน้า [[หน้า 3]] ต่อในหน้าสาม";
+    var dash = BrailleCells.FromDots("36")[0];
+    BrailleEngine E(PrintPagePosition m) => new(new BrailleProfile { CellsPerLine = 20, LinesPerPage = 5, PageNumbers = PageNumberPosition.TopRight, PrintPages = m }, seg);
+    var line = E(PrintPagePosition.Line); var rl = line.Translate(text);
+    var seps = rl.Document.AllLines.Where(l => l.IsPrintPage).ToList();
+    T.Eq(2, seps.Count);
+    T.True(seps[0].ToString().StartsWith(new string(dash, 3)) && seps[0].ToString().EndsWith(line.PrintNumberCells("2")), "dots 3-6 then the number");
+    T.True(seps.All(l => l.Length == 20), "full width");
+    T.True(!rl.Document.AllLines.Any(l => l.ToString().Contains(line.TranslateWordRaw("[["))), "marker text not translated");
+    T.True(rl.Document.AllLines.Where(l => l.Spans.Count > 0).All(l => l.Spans.All(sp => sp.SourceLength == 0 || text[rl.OriginalIndex(sp.SourceStart)] != '[')), "spans point at text, not markers");
+    var after = rl.Document.AllLines.SkipWhile(l => !(l.IsPrintPage && l.PrintPage == "3")).Skip(1).First();
+    T.Eq('ต', text[rl.OriginalIndex(after.Spans.First(sp => sp.SourceLength > 0).SourceStart)]);
+
+    var corner = E(PrintPagePosition.TopCorner).Translate(text);
+    T.True(!corner.Document.AllLines.Any(l => l.IsPrintPage), "no change lines in corner mode");
+    var p2 = corner.Document.Pages[1].Lines[0];
+    T.True(p2.ToString().StartsWith(line.PrintNumberCells("3")) && p2.ToString().EndsWith(line.PageNumberCells(2)), "print page at left, braille page at right: " + p2);
+    T.True(!corner.Document.Pages[0].Lines[0].ToString().StartsWith(BrailleCells.FromDots("3456")), "no print page before the first marker");
+
+    var both = E(PrintPagePosition.Both).Translate(text);
+    T.True(both.Document.Pages.All(pg => pg.Lines.Skip(1).FirstOrDefault()?.IsPrintPage != true), "change line left out at the top of a braille page");
+    foreach (var pg in rl.Document.Pages.Take(rl.Document.Pages.Count - 1)) T.True(!pg.Lines[^1].IsPrintPage, "change line not last on a page");
+    var none = E(PrintPagePosition.None).Translate(text);
+    T.True(!none.Document.AllLines.Any(l => l.IsPrintPage || l.PrintPage != null), "None ignores markers");
+});
+
+t.Test("margins: top lines, left cells, right and bottom kept free; page size unchanged", () =>
+{
+    var e = new BrailleEngine(new BrailleProfile { CellsPerLine = 20, LinesPerPage = 8, MarginTop = 2, MarginBottom = 1, MarginLeft = 3, MarginRight = 2, PageNumbers = PageNumberPosition.BottomRight }, seg);
+    var r = e.Translate(string.Join(" ", Enumerable.Repeat("น้ำท่วมถนน", 12)));
+    T.Eq(20, r.Document.CellsPerLine); T.Eq(8, r.Document.LinesPerPage);
+    foreach (var p in r.Document.Pages)
+    {
+        T.True(p.Lines.Count <= 8 - 1, "bottom margin kept free");
+        T.True(p.Lines[0].Length == 0 && p.Lines[1].Length == 0, "two blank lines at the top");
+        foreach (var l in p.Lines.Where(l => l.Length > 0))
+        {
+            T.True(l.ToString().StartsWith(new string(BrailleCells.Blank, 3)), "left margin");
+            T.True(l.Length <= 20 - 2, "right margin: " + l.Length);
+            foreach (var sp in l.Spans) T.True(sp.CellStart >= 3, "spans shifted");
+        }
+    }
+    T.Throws(() => new BrailleEngine(new BrailleProfile { CellsPerLine = 20, MarginLeft = 8, MarginRight = 8 }, seg).Translate("ก"));
+});
+
 // ---------- corrections ----------
 string NewDb() => Path.Combine(Path.GetTempPath(), $"tbs-test-{Guid.NewGuid():N}.db");
 t.Test("braille correction applies to whole word only (ตาก ≠ ตากลม)", () =>
@@ -334,7 +381,10 @@ t.Test("Word add-in: settings default to grade 1 and survive a round trip", () =
     T.Eq("th-g2.ctb", s.Table); T.Eq(34, s.Width); T.Eq("Index Everest-D V5", s.Embosser); T.Eq(2, s.Copies); T.True(!s.Interline, "interline");
     var bad = ThaiBraille.WordAddin.Logic.AddinSettings.FromDictionary(new Dictionary<string, string> { ["Table"] = "../evil.ctb", ["Width"] = "999", ["Copies"] = "0" });
     T.Eq("th-g1.utb", bad.Table); T.Eq(0, bad.Width); T.Eq(1, bad.Copies);
-    T.Eq(34, s.ToProfile().Width); T.True(d.ToProfile().Width == null, "auto width");
+    T.Eq(34, s.ToProfile().Width);
+    T.Eq(30, d.ToProfile().Width); T.Eq(27, d.ToProfile().Lines);   // A4: 32 × 28 on the page, margins 1/0/1/1
+    T.Eq(32, d.EffectiveCells); T.Eq(28, d.EffectiveLines);
+    T.Eq("TopRight", d.PageNumbers);
 });
 t.Test("Word add-in: ink print RTF with interline text, one page per braille page", () =>
 {
@@ -376,11 +426,45 @@ t.Test("Index embossers: every model has papers within its limits, layout comman
     T.Throws(() => ThaiBraille.WordAddin.Logic.Embossers.Job(v3, brf, 43, 25, false, 1));
     T.Throws(() => ThaiBraille.WordAddin.Logic.Embossers.Job(v5, "0123456789", 5, 25, false, 1));
     var st = new ThaiBraille.WordAddin.Logic.AddinSettings { EmbosserId = "index-basic-d-v5", EmbosserPaper = "8.5x11" };
+    st.UsePaperMargins();   // Index papers: the embosser places the page itself (margins 0)
     T.Eq(32, st.ToProfile().Width); T.Eq(25, st.ToProfile().Lines);
     var back = ThaiBraille.WordAddin.Logic.AddinSettings.FromDictionary(st.ToDictionary());
     T.Eq("index-basic-d-v5", back.EmbosserId); T.Eq("8.5x11", back.EmbosserPaper);
     T.Eq("generic", ThaiBraille.WordAddin.Logic.AddinSettings.FromDictionary(new Dictionary<string, string> { ["EmbosserModel"] = "nope" }).EmbosserId);
 });
+t.Test("paper types: same table in the translator and the add-in, every type fits, A3 and booklets present", () =>
+{
+    var file = ThaiBraille.WordAddin.Logic.Embossers.FilePapers;
+    T.Eq(BrailleProfile.Papers.Count, file.Length);
+    foreach (var f in file)
+    {
+        var c = BrailleProfile.Papers[f.Id];
+        T.True(c.Cells == f.Cells && c.Lines == f.Lines && c.Top == f.Top && c.Bottom == f.Bottom && c.Left == f.Left && c.Right == f.Right
+               && c.Booklet == f.Booklet && Math.Abs(c.W - f.WidthMm) < 0.5 && Math.Abs(c.H - f.HeightMm) < 0.5, "same values: " + f.Id);
+        T.True(f.Cells * 6.2 <= f.WidthMm && f.Lines * 10.0 <= f.HeightMm, "fits the page: " + f.Id);
+        T.True(f.TextCells >= 18 && f.TextLines >= 18, "useful text area: " + f.Id);
+        T.True(f.ToString().Contains(f.Booklet ? "บุ๊กเล็ต" : f.Landscape ? "แนวนอน" : "แนวตั้ง"), "orientation named: " + f);
+    }
+    foreach (var id in new[] { "a3", "a3-landscape", "a4-booklet", "a3-booklet", "letter-booklet", "braille-booklet", "tractor-booklet" })
+        T.True(BrailleProfile.Papers.ContainsKey(id), id);
+    var st = new ThaiBraille.WordAddin.Logic.AddinSettings { Paper = "a3-booklet" }; st.UsePaperMargins();
+    T.Eq(28, st.TextCells); T.Eq(27, st.TextLines); T.True(st.Booklet, "booklet");
+    var everest = ThaiBraille.WordAddin.Logic.Embossers.Find("index-everest-d-v5");
+    var cmd = ThaiBraille.WordAddin.Logic.Embossers.LayoutCommand(everest, 28, 27, true, 1, booklet: true);
+    T.True(!cmd.Contains(",DP") && cmd.Contains("BI1"), "booklet: print type from the panel, binding margin 1: " + cmd);
+    T.True(ThaiBraille.WordAddin.Logic.Shortcut.TryParse("Ctrl+Alt+Shift+P", out var mods, out var key) && key == 'P', "shortcut");
+    T.Eq("Ctrl+Alt+Shift+P", ThaiBraille.WordAddin.Logic.Shortcut.Format(mods, key));
+    T.True(!ThaiBraille.WordAddin.Logic.Shortcut.TryParse("Shift+P", out _, out _), "needs Ctrl or Alt");
+    T.True(ThaiBraille.WordAddin.Logic.Shortcut.TryParse("F9", out _, out _), "function key alone");
+    T.Eq("13", ThaiBraille.WordAddin.Logic.Shortcut.NextPrintPage("ก [[หน้า 11]] ข [[หน้า ๑๒]] ค", 100));
+    T.Eq("1", ThaiBraille.WordAddin.Logic.Shortcut.NextPrintPage("ไม่มี", 5));
+
+    // the service applies a paper's margins unless told otherwise
+    var e = new BrailleEngine(new BrailleProfile { CellsPerLine = 32, LinesPerPage = 28, MarginTop = 1, MarginLeft = 1, MarginRight = 1 }, seg);
+    var r = e.Translate(string.Join(" ", Enumerable.Repeat("นักเรียนอ่านหนังสือ", 40)));
+    T.True(r.Document.AllLines.All(l => l.Length <= 31), "right margin kept");
+});
+
 t.Test("plain text files: UTF-8, UTF-16, Thai ANSI (874), offsets kept", () =>
 {
     var dir = Path.Combine(Path.GetTempPath(), "tbs-pt-" + Guid.NewGuid().ToString("N")[..6]);

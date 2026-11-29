@@ -132,26 +132,26 @@ msgstr "พิมพ์อักษรเบรลล์ด้วยปุ่ม
 msgid "Braille &table"
 msgstr "ตารางอักษรเบรลล์ (&T)"
 
-msgid "&Paper"
-msgstr "กระดาษ (&P)"
+msgid "&Paper type"
+msgstr "ชนิดกระดาษ (&P)"
 
-msgid "Cells per line (0 = from paper)"
-msgstr "จำนวนช่องต่อบรรทัด (0 = ตามกระดาษ)"
+msgid "Characters per line (0 = from the selected paper)"
+msgstr "ตัวอักษรต่อบรรทัด (0 = ตามกระดาษที่เลือก)"
 
-msgid "Lines per page (0 = from paper)"
-msgstr "จำนวนบรรทัดต่อหน้า (0 = ตามกระดาษ)"
+msgid "Lines per page (0 = from the selected paper)"
+msgstr "บรรทัดต่อหน้า (0 = ตามกระดาษที่เลือก)"
 
 msgid "Braille page &numbers"
-msgstr "เลขหน้าอักษรเบรลล์ (&N)"
+msgstr "ตำแหน่งเลขหน้าอักษรเบรลล์ (&N)"
 
 msgid "none"
 msgstr "ไม่มี"
 
 msgid "bottom right"
-msgstr "มุมล่างขวา"
+msgstr "มุมขวาล่าง"
 
 msgid "top right"
-msgstr "มุมบนขวา"
+msgstr "มุมขวาบน (ค่าเริ่มต้น)"
 
 msgid "Put a blank cell between Thai &words"
 msgstr "เว้นช่องว่างระหว่างคำไทย (&W)"
@@ -221,3 +221,42 @@ msgstr "วิธีเชื่อมต่อ Typhoon OCR (&คู่มือ
 
 msgid "Get an API key (playground.opentyphoon.ai)"
 msgstr "ขอ API key (playground.opentyphoon.ai)"
+
+msgid "Top margin (lines)"
+msgstr "ระยะขอบบน (บรรทัด)"
+
+msgid "Bottom margin (lines)"
+msgstr "ระยะขอบล่าง (บรรทัด)"
+
+msgid "Left margin (characters)"
+msgstr "ระยะขอบซ้าย (ตัวอักษร)"
+
+msgid "Right margin (characters)"
+msgstr "ระยะขอบขวา (ตัวอักษร)"
+
+msgid "Print page &references"
+msgstr "ตำแหน่งหน้าอ้างอิงตาดี (&R)"
+
+msgid "a line of dots 3-6 and the print page number"
+msgstr "บรรทัดคั่นหน้า: เส้นจุด 3-6 ตามด้วยเลขหน้าตาดี (ค่าเริ่มต้น)"
+
+msgid "in the top corner of each braille page"
+msgstr "มุมบนของหน้าอักษรเบรลล์"
+
+msgid "both"
+msgstr "ทั้งบรรทัดคั่นหน้าและมุมบน"
+
+msgid "Inserts a print page reference ([[หน้า n]]) at the cursor"
+msgstr "แทรกหน้าอ้างอิงตาดี ([[หน้า n]]) ที่ตำแหน่งเคอร์เซอร์"
+
+msgid "Print page reference"
+msgstr "หน้าอ้างอิงตาดี"
+
+msgid "Print page number that starts here:"
+msgstr "เลขหน้าตาดีที่เริ่มตรงนี้:"
+
+msgid "Inserted %s"
+msgstr "แทรก %s แล้ว"
+
+msgid "Not in an editable text field"
+msgstr "ไม่ได้อยู่ในช่องพิมพ์ข้อความ"

@@ -33,7 +33,13 @@ CONF_SPEC = {
 	"paper": "string(default='braille-11x11.5')",
 	"width": "integer(default=0, min=0, max=200)",
 	"lines": "integer(default=0, min=0, max=200)",
-	"pageNumbers": "string(default='None')",
+	"pageNumbers": "string(default='TopRight')",
+	"printPages": "string(default='Line')",
+	# margins of the default paper (braille-11x11.5); choosing another paper type sets its own
+	"marginTop": "integer(default=1, min=0, max=20)",
+	"marginBottom": "integer(default=1, min=0, max=20)",
+	"marginLeft": "integer(default=2, min=0, max=20)",
+	"marginRight": "integer(default=1, min=0, max=20)",
 	"spaceWords": "boolean(default=False)",
 	"reviewMarks": "boolean(default=True)",
 	"ocrEngine": "string(default='auto')",
@@ -76,6 +82,11 @@ def profile_from_config() -> dict:
 		"table": c["table"],
 		"paper": c["paper"],
 		"pageNumbers": c["pageNumbers"],
+		"printPages": c["printPages"],
+		"marginTop": c["marginTop"],
+		"marginBottom": c["marginBottom"],
+		"marginLeft": c["marginLeft"],
+		"marginRight": c["marginRight"],
 		"spaceWords": c["spaceWords"],
 		"reviewMarks": c["reviewMarks"],
 	}
@@ -228,6 +239,44 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		# Translators: spoken while translating.
 		ui.message(_("Translating to braille"))
 		self.translate(doc, lambda result: self.show_preview(doc, result))
+
+	@script(
+		# Translators: input gesture description.
+		description=_("Inserts a print page reference ([[หน้า n]]) at the cursor"),
+		gesture="kb:NVDA+alt+p",
+	)
+	def script_insertPrintPage(self, gesture):
+		obj = api.getFocusObject()
+		try:
+			caret = obj.makeTextInfo(textInfos.POSITION_CARET)
+			before = obj.makeTextInfo(textInfos.POSITION_ALL)
+			before.setEndPoint(caret, "endToStart")
+			text = before.text
+		except (RuntimeError, NotImplementedError, LookupError, AttributeError):
+			# Translators: spoken when the focus is not a text field.
+			ui.message(_("Not in an editable text field"))
+			return
+		wx.CallAfter(self.ask_print_page, logic.next_print_page(text))
+
+	def ask_print_page(self, suggested: str):
+		gui.mainFrame.prePopup()
+		try:
+			# Translators: prompt and title of the print page reference dialog.
+			label = wx.GetTextFromUser(_("Print page number that starts here:"), _("Print page reference"), suggested, gui.mainFrame)
+		finally:
+			gui.mainFrame.postPopup()
+		label = (label or "").strip().replace(" ", "")[:12]
+		if not label:
+			return
+		marker = logic.PRINT_PAGE_MARKER % label
+
+		def send():
+			import brailleInput
+			brailleInput.handler.sendChars(marker)
+			# Translators: spoken after inserting a print page reference, e.g. "Inserted [[หน้า 12]]".
+			ui.message(_("Inserted %s") % marker)
+
+		wx.CallLater(250, send)   # after the focus is back in the document
 
 	@script(
 		# Translators: input gesture description.

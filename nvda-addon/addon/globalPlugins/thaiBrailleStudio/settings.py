@@ -38,17 +38,26 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 			choices=[t[1] if thai else t[2] for t in logic.TABLES])
 		self.table.SetSelection(next((i for i, t in enumerate(logic.TABLES) if t[0] == c["table"]), 1))
 
-		# Translators: label of the paper size choice.
-		self.paper = h.addLabeledControl(_("&Paper"), wx.Choice,
+		# Translators: label of the paper type choice (each type says portrait or landscape).
+		self.paper = h.addLabeledControl(_("&Paper type"), wx.Choice,
 			choices=[p[1] if thai else p[2] for p in logic.PAPERS])
 		self.paper.SetSelection(next((i for i, p in enumerate(logic.PAPERS) if p[0] == c["paper"]), 0))
 
 		# Translators: label; 0 means use the paper size.
-		self.width = h.addLabeledControl(_("Cells per line (0 = from paper)"),
+		self.width = h.addLabeledControl(_("Characters per line (0 = from the selected paper)"),
 			nvdaControls.SelectOnFocusSpinCtrl, min=0, max=200, initial=c["width"])
 		# Translators: label; 0 means use the paper size.
-		self.lines = h.addLabeledControl(_("Lines per page (0 = from paper)"),
+		self.lines = h.addLabeledControl(_("Lines per page (0 = from the selected paper)"),
 			nvdaControls.SelectOnFocusSpinCtrl, min=0, max=200, initial=c["lines"])
+
+		# Translators: margin labels (lines at the top/bottom, characters at the left/right).
+		self.marginTop = h.addLabeledControl(_("Top margin (lines)"), nvdaControls.SelectOnFocusSpinCtrl, min=0, max=20, initial=c["marginTop"])
+		# Translators: margin label.
+		self.marginBottom = h.addLabeledControl(_("Bottom margin (lines)"), nvdaControls.SelectOnFocusSpinCtrl, min=0, max=20, initial=c["marginBottom"])
+		# Translators: margin label.
+		self.marginLeft = h.addLabeledControl(_("Left margin (characters)"), nvdaControls.SelectOnFocusSpinCtrl, min=0, max=20, initial=c["marginLeft"])
+		# Translators: margin label.
+		self.marginRight = h.addLabeledControl(_("Right margin (characters)"), nvdaControls.SelectOnFocusSpinCtrl, min=0, max=20, initial=c["marginRight"])
 
 		# Translators: label of the page number position choice.
 		self.pageNumbers = h.addLabeledControl(_("Braille page &numbers"), wx.Choice, choices=[
@@ -58,7 +67,20 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 			_("bottom right"),
 			# Translators: page number option.
 			_("top right")])
-		self.pageNumbers.SetSelection(PAGE_NUMBERS.index(c["pageNumbers"]) if c["pageNumbers"] in PAGE_NUMBERS else 0)
+		self.pageNumbers.SetSelection(PAGE_NUMBERS.index(c["pageNumbers"]) if c["pageNumbers"] in PAGE_NUMBERS else 2)
+
+		# Translators: label of the print page reference position choice.
+		self.printPages = h.addLabeledControl(_("Print page &references"), wx.Choice, choices=[
+			# Translators: print page reference option.
+			_("none"),
+			# Translators: print page reference option.
+			_("a line of dots 3-6 and the print page number"),
+			# Translators: print page reference option.
+			_("in the top corner of each braille page"),
+			# Translators: print page reference option.
+			_("both")])
+		self.paper.Bind(wx.EVT_CHOICE, self.on_paper)
+		self.printPages.SetSelection(logic.PRINT_PAGES.index(c["printPages"]) if c["printPages"] in logic.PRINT_PAGES else 1)
 
 		# Translators: checkbox.
 		self.spaceWords = h.addItem(wx.CheckBox(self, label=_("Put a blank cell between Thai &words")))
@@ -102,6 +124,16 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 		getKey = h.addItem(wx.Button(self, label=_("Get an API key (playground.opentyphoon.ai)")))
 		getKey.Bind(wx.EVT_BUTTON, lambda evt: webbrowser.open(logic.TYPHOON_KEY_URL))
 
+	def on_paper(self, evt):
+		"""A paper type brings its own well-centred margins; characters and lines follow the paper again."""
+		top, bottom, left, right = logic.PAPERS[self.paper.GetSelection()][3]
+		self.marginTop.SetValue(top)
+		self.marginBottom.SetValue(bottom)
+		self.marginLeft.SetValue(left)
+		self.marginRight.SetValue(right)
+		self.width.SetValue(0)
+		self.lines.SetValue(0)
+
 	def on_test(self, evt):
 		if plugin is None:
 			return
@@ -132,6 +164,11 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 		c["width"] = self.width.GetValue()
 		c["lines"] = self.lines.GetValue()
 		c["pageNumbers"] = PAGE_NUMBERS[self.pageNumbers.GetSelection()]
+		c["printPages"] = logic.PRINT_PAGES[self.printPages.GetSelection()]
+		c["marginTop"] = self.marginTop.GetValue()
+		c["marginBottom"] = self.marginBottom.GetValue()
+		c["marginLeft"] = self.marginLeft.GetValue()
+		c["marginRight"] = self.marginRight.GetValue()
 		c["spaceWords"] = self.spaceWords.GetValue()
 		c["reviewMarks"] = self.reviewMarks.GetValue()
 		c["serverPath"] = self.serverPath.GetValue().strip()

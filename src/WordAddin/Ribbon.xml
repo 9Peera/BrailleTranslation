@@ -7,6 +7,9 @@
           <button id="tbsTranslate" label="แปลและแสดงตัวอย่าง" size="large" imageMso="FilePrintPreview" keytip="T"
                   onAction="OnTranslate" screentip="แปลเป็นอักษรเบรลล์"
                   supertip="แปลข้อความที่เลือกไว้ หรือทั้งเอกสารถ้าไม่ได้เลือก แล้วเปิดหน้าต่างตัวอย่างเพื่อตรวจ แก้คำ บันทึก หรือสั่งพิมพ์" />
+          <button id="tbsPrintPage" label="แทรกหน้าอ้างอิงตาดี..." imageMso="HeaderFooterPageNumberInsertGallery" keytip="R" onAction="OnInsertPrintPage"
+                  screentip="แทรกหน้าอ้างอิงตาดี (คีย์ลัดเริ่มต้น Ctrl+Alt+Shift+P)"
+                  supertip="แทรก [[หน้า n]] ที่เคอร์เซอร์ ตรงจุดที่หน้าของหนังสือตาดีเริ่มต้น ตอนแปลจะเป็นบรรทัดเส้นจุด 3-6 ตามด้วยเลขหน้า หรือแสดงที่มุมบนของหน้า ตามการตั้งค่า เปลี่ยนคีย์ลัดได้ในหน้าตั้งค่า" />
           <button id="tbsCorrect" label="แก้คำแปล..." imageMso="ReviewNewComment" keytip="C" onAction="OnCorrectWord"
                   screentip="แก้คำที่แปลผิด" supertip="เลือกคำในเอกสาร แล้วพิมพ์อักษรเบรลล์ที่ถูกต้อง (จุด หรือหกปุ่ม F D S J K L) หรือพิมพ์คำที่ถูกต้อง ระบบจะจำไว้ใช้ในการแปลครั้งต่อไป" />
         </group>

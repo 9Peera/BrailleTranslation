@@ -22,6 +22,7 @@
 #define SCI_SETSEL 2160
 #define SCI_SCROLLCARET 2169
 #define SCI_GETCHARACTERPOINTER 2520
+#define SCI_REPLACESEL 2170
 
 struct NppData { HWND _nppHandle; HWND _scintillaMainHandle; HWND _scintillaSecondHandle; };
 struct ShortcutKey { bool _isCtrl; bool _isAlt; bool _isShift; UCHAR _key; };
@@ -29,9 +30,10 @@ typedef void(__cdecl* PFUNCPLUGINCMD)();
 struct FuncItem { wchar_t _itemName[64]; PFUNCPLUGINCMD _pFunc; int _cmdID; bool _init2Check; ShortcutKey* _pShKey; };
 
 static NppData npp;
-static const int kCommands = 8;
+static const int kCommands = 9;
 static FuncItem funcs[kCommands];
 static ShortcutKey keyPreview = { true, true, true, 'B' };   // Ctrl+Alt+Shift+B
+static ShortcutKey keyPrintPage = { true, true, true, 'P' }; // Ctrl+Alt+Shift+P (change in Settings > Shortcut Mapper)
 
 static HWND CurrentScintilla()
 {
@@ -208,6 +210,29 @@ static void Run(const wchar_t* mode, bool needText)
     SetFocus(s.sci);
 }
 
+// Inserts [[หน้า n]] at the cursor; Studio asks for n (suggesting the page after the last marker above).
+static void __cdecl CmdPrintPage()
+{
+    HWND sci = CurrentScintilla();
+    UINT cp = SendMessageW(sci, SCI_GETCODEPAGE, 0, 0) == 65001 ? CP_UTF8 : CP_ACP;
+    intptr_t caret = SendMessageW(sci, SCI_GETSELECTIONSTART, 0, 0);
+    const char* doc = (const char*)SendMessageW(sci, SCI_GETCHARACTERPOINTER, 0, 0);
+    std::wstring before = doc && caret > 0 ? Widen(doc, (size_t)caret, cp) : L"";
+    std::wstring dir = TempDir(), input = dir + L"\\npp-before.txt", result = dir + L"\\npp-printpage.txt";
+    WriteUtf8(input, before);
+    DeleteFileW(result.c_str());
+    if (!RunStudio(L"--mode printpage --input " + Quote(input) + L" --result " + Quote(result))) return;
+    std::string r = ReadAll(result);
+    if (r.rfind("insert ", 0) == 0)
+    {
+        std::wstring marker = Widen(r.data() + 7, r.size() - 7, CP_UTF8);
+        while (!marker.empty() && (marker.back() == L'\r' || marker.back() == L'\n')) marker.pop_back();
+        std::string bytes = Narrow(marker.data(), marker.size(), cp);
+        SendMessageW(sci, SCI_REPLACESEL, 0, (LPARAM)bytes.c_str());
+    }
+    SetFocus(sci);
+}
+
 static void __cdecl CmdPreview() { Run(L"preview", true); }
 static void __cdecl CmdCorrect() { Run(L"correct", false); }
 static void __cdecl CmdEmboss() { Run(L"emboss", true); }
@@ -230,13 +255,14 @@ extern "C" __declspec(dllexport) void setInfo(NppData data)
 {
     npp = data;
     Set(0, L"แปลและแสดงตัวอย่างอักษรเบรลล์", CmdPreview, &keyPreview);
-    Set(1, L"แก้คำแปล...", CmdCorrect);
-    Set(2, L"พิมพ์อักษรเบรลล์...", CmdEmboss);
-    Set(3, L"พิมพ์เครื่องพิมพ์ปกติ", CmdInk);
-    Set(4, L"บันทึก BRF...", CmdSaveBrf);
-    Set(5, L"บันทึก PEF...", CmdSavePef);
-    Set(6, L"ตั้งค่า...", CmdSettings);
-    Set(7, L"เกี่ยวกับ", CmdAbout);
+    Set(1, L"แทรกหน้าอ้างอิงตาดี...", CmdPrintPage, &keyPrintPage);
+    Set(2, L"แก้คำแปล...", CmdCorrect);
+    Set(3, L"พิมพ์อักษรเบรลล์...", CmdEmboss);
+    Set(4, L"พิมพ์เครื่องพิมพ์ปกติ", CmdInk);
+    Set(5, L"บันทึก BRF...", CmdSaveBrf);
+    Set(6, L"บันทึก PEF...", CmdSavePef);
+    Set(7, L"ตั้งค่า...", CmdSettings);
+    Set(8, L"เกี่ยวกับ", CmdAbout);
 }
 
 extern "C" __declspec(dllexport) FuncItem* getFuncsArray(int* count) { *count = kCommands; return funcs; }
