@@ -209,4 +209,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           pre=""; case "$TAG" in v0.*|*-*) pre="--prerelease";; esac
-          gh release create "$TAG" out/* --target "$GITHUB_SHA" --title "Thai Braille Studio $TAG" --notes-file docs/release-notes.md $pre
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Same version again: the tag moves to this tested commit and the files are replaced.
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true
+            gh release upload "$TAG" out/* --clobber
+            gh release edit "$TAG" --notes-file docs/release-notes.md
+          else
+            gh release create "$TAG" out/* --target "$GITHUB_SHA" --title "Thai Braille Studio $TAG" --notes-file docs/release-notes.md $pre
+          fi
