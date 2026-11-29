@@ -6,7 +6,7 @@ using System.Linq;
 namespace ThaiBraille.WordAddin.Logic
 {
     /// <summary>Keyboard shortcuts written as "Ctrl+Alt+Shift+P" (no Windows Forms types, so the tests can use it).</summary>
-    public static class Shortcut
+    public static class KeyShortcut
     {
         [Flags] public enum Mods { None = 0, Ctrl = 1, Alt = 2, Shift = 4 }
 

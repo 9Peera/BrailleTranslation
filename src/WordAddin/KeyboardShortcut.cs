@@ -27,7 +27,7 @@ namespace ThaiBraille.WordAddin
         private readonly Action _action;
         private IntPtr _hook;
         private string _parsedFrom;
-        private Shortcut.Mods _mods;
+        private KeyShortcut.Mods _mods;
         private int _key;
 
         public KeyboardShortcut(Func<string> shortcut, Action action)
@@ -60,11 +60,11 @@ namespace ThaiBraille.WordAddin
             if (s != _parsedFrom)
             {
                 _parsedFrom = s;
-                if (!Shortcut.TryParse(s, out _mods, out _key)) _key = 0;
+                if (!KeyShortcut.TryParse(s, out _mods, out _key)) _key = 0;
             }
             if (_key == 0 || vk != _key) return false;
             bool ctrl = GetKeyState(0x11) < 0, alt = GetKeyState(0x12) < 0, shift = GetKeyState(0x10) < 0;
-            return ctrl == ((_mods & Shortcut.Mods.Ctrl) != 0) && alt == ((_mods & Shortcut.Mods.Alt) != 0) && shift == ((_mods & Shortcut.Mods.Shift) != 0);
+            return ctrl == ((_mods & KeyShortcut.Mods.Ctrl) != 0) && alt == ((_mods & KeyShortcut.Mods.Alt) != 0) && shift == ((_mods & KeyShortcut.Mods.Shift) != 0);
         }
 
         private static bool WordInFront()

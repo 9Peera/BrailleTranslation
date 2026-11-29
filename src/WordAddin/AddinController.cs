@@ -81,7 +81,7 @@ namespace ThaiBraille.WordAddin
             int at = (int)sel.Start;
             string before = "";
             try { before = (string)doc.Range(0, at).Text ?? ""; } catch { }
-            var marker = UI.PrintPageForm.Ask(Owner(), Shortcut.NextPrintPage(before, before.Length));
+            var marker = UI.PrintPageForm.Ask(Owner(), KeyShortcut.NextPrintPage(before, before.Length));
             if (marker == null) return;
             dynamic r = doc.Range(at, at);
             r.InsertAfter(marker);

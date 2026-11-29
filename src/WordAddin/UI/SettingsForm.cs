@@ -254,10 +254,10 @@ namespace ThaiBraille.WordAddin.UI
             e.SuppressKeyPress = true; e.Handled = true;
             if ((e.KeyCode == Keys.Back || e.KeyCode == Keys.Delete) && e.Modifiers == Keys.None) { _shortcut.Text = ""; return; }
             if (e.KeyCode == Keys.ControlKey || e.KeyCode == Keys.ShiftKey || e.KeyCode == Keys.Menu) return;
-            var mods = (e.Control ? Shortcut.Mods.Ctrl : 0) | (e.Alt ? Shortcut.Mods.Alt : 0) | (e.Shift ? Shortcut.Mods.Shift : 0);
-            var text = Shortcut.Format(mods, (int)e.KeyCode);
-            Shortcut.Mods m; int k;
-            if (Shortcut.TryParse(text, out m, out k)) { _shortcut.Text = text; _shortcut.SelectAll(); }
+            var mods = (e.Control ? KeyShortcut.Mods.Ctrl : 0) | (e.Alt ? KeyShortcut.Mods.Alt : 0) | (e.Shift ? KeyShortcut.Mods.Shift : 0);
+            var text = KeyShortcut.Format(mods, (int)e.KeyCode);
+            KeyShortcut.Mods m; int k;
+            if (KeyShortcut.TryParse(text, out m, out k)) { _shortcut.Text = text; _shortcut.SelectAll(); }
         }
 
         public const string TyphoonGuideUrl = "https://github.com/9Peera/BrailleTranslation/blob/main/docs/typhoon-ocr.md";

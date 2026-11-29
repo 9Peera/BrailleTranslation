@@ -120,7 +120,7 @@ namespace ThaiBraille.WordAddin.Logic
             if (d.TryGetValue("TesseractPath", out v)) s.TesseractPath = (v ?? "").Trim();
             s.AutoUpdateOcr = Bool(d, "AutoUpdateOcr", true);
             if (d.TryGetValue("PrintPages", out v) && Array.IndexOf(PrintPageModes, v) >= 0) s.PrintPages = v;
-            if (d.TryGetValue("PrintPageShortcut", out v)) s.PrintPageShortcut = v == "" || Shortcut.TryParse(v, out _, out _) ? v : DefaultPrintPageShortcut;
+            if (d.TryGetValue("PrintPageShortcut", out v)) s.PrintPageShortcut = v == "" || KeyShortcut.TryParse(v, out _, out _) ? v : DefaultPrintPageShortcut;
             if (d.ContainsKey("MarginTop"))
             {
                 s.MarginTop = Int(d, "MarginTop", 0, 0, 20); s.MarginBottom = Int(d, "MarginBottom", 0, 0, 20);

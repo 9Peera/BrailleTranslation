@@ -52,7 +52,7 @@ namespace ThaiBraille.Studio
                 {
                     // Notepad++: --input holds the text before the cursor; the result is "insert [[หน้า n]]".
                     var before = o.Input != null && File.Exists(o.Input) ? File.ReadAllText(o.Input) : "";
-                    var marker = ThaiBraille.WordAddin.UI.PrintPageForm.Ask(owner, ThaiBraille.WordAddin.Logic.Shortcut.NextPrintPage(before, before.Length));
+                    var marker = ThaiBraille.WordAddin.UI.PrintPageForm.Ask(owner, ThaiBraille.WordAddin.Logic.KeyShortcut.NextPrintPage(before, before.Length));
                     if (marker != null) Write(o.Result, "insert " + marker);
                     return 0;
                 }

@@ -452,12 +452,12 @@ t.Test("paper types: same table in the translator and the add-in, every type fit
     var everest = ThaiBraille.WordAddin.Logic.Embossers.Find("index-everest-d-v5");
     var cmd = ThaiBraille.WordAddin.Logic.Embossers.LayoutCommand(everest, 28, 27, true, 1, booklet: true);
     T.True(!cmd.Contains(",DP") && cmd.Contains("BI1"), "booklet: print type from the panel, binding margin 1: " + cmd);
-    T.True(ThaiBraille.WordAddin.Logic.Shortcut.TryParse("Ctrl+Alt+Shift+P", out var mods, out var key) && key == 'P', "shortcut");
-    T.Eq("Ctrl+Alt+Shift+P", ThaiBraille.WordAddin.Logic.Shortcut.Format(mods, key));
-    T.True(!ThaiBraille.WordAddin.Logic.Shortcut.TryParse("Shift+P", out _, out _), "needs Ctrl or Alt");
-    T.True(ThaiBraille.WordAddin.Logic.Shortcut.TryParse("F9", out _, out _), "function key alone");
-    T.Eq("13", ThaiBraille.WordAddin.Logic.Shortcut.NextPrintPage("ก [[หน้า 11]] ข [[หน้า ๑๒]] ค", 100));
-    T.Eq("1", ThaiBraille.WordAddin.Logic.Shortcut.NextPrintPage("ไม่มี", 5));
+    T.True(ThaiBraille.WordAddin.Logic.KeyShortcut.TryParse("Ctrl+Alt+Shift+P", out var mods, out var key) && key == 'P', "shortcut");
+    T.Eq("Ctrl+Alt+Shift+P", ThaiBraille.WordAddin.Logic.KeyShortcut.Format(mods, key));
+    T.True(!ThaiBraille.WordAddin.Logic.KeyShortcut.TryParse("Shift+P", out _, out _), "needs Ctrl or Alt");
+    T.True(ThaiBraille.WordAddin.Logic.KeyShortcut.TryParse("F9", out _, out _), "function key alone");
+    T.Eq("13", ThaiBraille.WordAddin.Logic.KeyShortcut.NextPrintPage("ก [[หน้า 11]] ข [[หน้า ๑๒]] ค", 100));
+    T.Eq("1", ThaiBraille.WordAddin.Logic.KeyShortcut.NextPrintPage("ไม่มี", 5));
 
     // the service applies a paper's margins unless told otherwise
     var e = new BrailleEngine(new BrailleProfile { CellsPerLine = 32, LinesPerPage = 28, MarginTop = 1, MarginLeft = 1, MarginRight = 1 }, seg);

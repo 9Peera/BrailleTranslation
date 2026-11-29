@@ -47,7 +47,7 @@ namespace ThaiBraille.WordAddin.UI
         public static string Ask(IWin32Window owner, string suggested)
         {
             using (var f = new PrintPageForm(suggested))
-                return f.ShowDialog(owner) == DialogResult.OK ? Shortcut.PrintPageMarker(f._page.Text.Trim().Replace(" ", "")) : null;
+                return f.ShowDialog(owner) == DialogResult.OK ? KeyShortcut.PrintPageMarker(f._page.Text.Trim().Replace(" ", "")) : null;
         }
     }
 }
