@@ -356,9 +356,60 @@ namespace ThaiBraille.WordAddin
         public void ShowError(Exception ex)
         {
             var e = ex.GetBaseException();
-            var msg = e is BrailleCoreException || e is InvalidOperationException || e is ArgumentException || e is FileNotFoundException
-                ? e.Message : "เกิดข้อผิดพลาด: " + e.Message;
-            MessageBox.Show(Owner(), msg, Caption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            bool expected = e is BrailleCoreException || e is InvalidOperationException || e is ArgumentException || e is FileNotFoundException;
+            var msg = expected ? e.Message : "เกิดข้อผิดพลาด: " + e.Message;
+            try { WithService(c => { c.LogError(AppName, e.GetType().Name + ": " + e.Message + " @ " + FirstFrame(e)); return 0; }); } catch { }
+            if (expected) { MessageBox.Show(Owner(), msg, Caption, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            // An unexpected error: one key to report it, already described.
+            if (MessageBox.Show(Owner(), msg + "\n\nส่งรายงานปัญหานี้ให้ผู้พัฒนาไหม? (ข้อมูลกรอกไว้ให้แล้ว)", Caption,
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+            {
+                try { ReportProblem(Owner(), "เกิดข้อผิดพลาด: " + e.Message + "\r\n", null, null); }
+                catch (Exception ex2) { MessageBox.Show(Owner(), ex2.GetBaseException().Message, Caption); }
+            }
+        }
+
+        private static string FirstFrame(Exception e)
+        {
+            var st = e.StackTrace ?? "";
+            var nl = st.IndexOf('\n');
+            return (nl > 0 ? st.Substring(0, nl) : st).Trim();
+        }
+
+        /// <summary>Which program the user is in, for problem reports.</summary>
+        public virtual string AppName { get { return "Thai Braille Studio"; } }
+
+        /// <summary>
+        /// "แจ้งปัญหา": asks what happened, builds the report (versions, settings, the text and braille in question,
+        /// recent errors), copies it, saves it as a file and opens a filled-in e-mail (mail program or Gmail) or GitHub issue.
+        /// </summary>
+        /// <summary>Builds the report through the service (keys: subject, body, file, mailto, gmail, github, to).</summary>
+        public Dictionary<string, string> BuildReport(string description, string contact, string text, string braille)
+        {
+            var settings = _settings.ToDictionary();
+            settings.Remove("ReportContact");
+            var profile = _settings.ToProfile();
+            return WithService(cl => cl.BuildReport(description, contact, AppName, settings, text, braille, profile));
+        }
+
+        public void ReportProblem(IWin32Window owner, string description, string text, string braille)
+        {
+            Func<string, string, bool, Dictionary<string, string>> build = (d, c, attach) =>
+                BuildReport(d, c, attach ? text : null, attach ? braille : null);
+            using (var f = new UI.ReportForm(description, _settings.ReportContact, !string.IsNullOrEmpty(text), "9peera@gmail.com",
+                       (d, c, attach) => build(d, c, attach)["body"]))
+            {
+                if (f.ShowDialog(owner) != DialogResult.OK) return;
+                var rep = build(f.Description, f.Contact, f.AttachText);
+                if (f.Contact != (_settings.ReportContact ?? "")) { _settings.ReportContact = f.Contact; try { SettingsStore.Save(_settings); } catch { } }
+                try { Clipboard.SetText(rep["subject"] + "\r\n\r\n" + rep["body"].Replace("\n", "\r\n")); } catch { }
+                string how;
+                if (f.Channel == UI.ReportChannel.GitHub) { ReportSender.Open(rep["github"]); how = "เปิดหน้าแจ้งปัญหาบน GitHub แล้ว (ต้องเข้าสู่ระบบ GitHub) ตรวจแล้วกด Submit new issue"; }
+                else if (ReportSender.HasMailProgram()) { ReportSender.Open(rep["mailto"]); how = "เปิดโปรแกรมอีเมลพร้อมข้อความถึง " + rep["to"] + " แล้ว ตรวจแล้วกดส่ง"; }
+                else { ReportSender.Open(rep["gmail"]); how = "เปิด Gmail ในเบราว์เซอร์พร้อมข้อความถึง " + rep["to"] + " แล้ว ตรวจแล้วกด Ctrl+Enter เพื่อส่ง"; }
+                MessageBox.Show(owner, how + "\n\nรายงานฉบับเต็มอยู่ในคลิปบอร์ด (กด Ctrl+V วางได้) และบันทึกไว้ที่\n" + rep["file"] +
+                    "\n\nถ้าหน้าอีเมลไม่เปิด ให้ส่งไฟล์นี้ไปที่ " + rep["to"], "แจ้งปัญหาการใช้งาน", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
         }
 
         /// <summary>Stops the translator service (used by self tests and before files are replaced).</summary>

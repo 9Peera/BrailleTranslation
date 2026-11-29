@@ -20,6 +20,10 @@ namespace ThaiBraille.Studio
 
         public StudioHost(IWin32Window owner) { _owner = owner; }
 
+        /// <summary>The program Studio was started from (Notepad++, Send to…), for problem reports.</summary>
+        public string App { get; set; }
+        public override string AppName { get { return string.IsNullOrEmpty(App) ? "Thai Braille Studio" : App + " → Thai Braille Studio"; } }
+
         public override IWin32Window Owner() { return _owner; }
 
         private static string RulesPath(SourceSnapshot snap)

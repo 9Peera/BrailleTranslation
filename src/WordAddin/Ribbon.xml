@@ -24,6 +24,9 @@
         <group id="tbsGroupSettings" label="ตั้งค่า">
           <button id="tbsSettings" label="ตั้งค่า..." size="large" imageMso="PropertySheet" keytip="O" onAction="OnSettings"
                   screentip="ตั้งค่าการแปล กระดาษ และเครื่องพิมพ์" />
+          <button id="tbsReport" label="แจ้งปัญหา..." imageMso="Help" keytip="H" onAction="OnReportProblem"
+                  screentip="แจ้งปัญหาการใช้งาน"
+                  supertip="พิมพ์ว่าเกิดอะไรขึ้น โปรแกรมแนบรุ่นโปรแกรม การตั้งค่า ข้อความที่เลือกกับอักษรเบรลล์ และข้อผิดพลาดล่าสุดให้ แล้วเปิดอีเมลที่กรอกไว้ให้แล้ว เหลือแค่กดส่ง" />
           <button id="tbsAbout" label="เกี่ยวกับ" keytip="A" onAction="OnAbout" />
         </group>
       </tab>

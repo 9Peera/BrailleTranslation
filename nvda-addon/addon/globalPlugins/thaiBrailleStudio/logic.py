@@ -332,3 +332,45 @@ def next_print_page(text: str) -> str:
 		return "1"
 	last = ms[-1].translate({0x0E50 + i: ord("0") + i for i in range(10)})
 	return str(int(last) + 1) if last.isdigit() else ms[-1]
+
+
+# ---------- problem reports ----------
+SUPPORT_EMAIL = "9peera@gmail.com"
+_BROWSERS = ("chrome", "msedgehtm", "firefox", "brave", "opera", "ie.http", "vivaldi", "html")
+_SECRET = ("key", "token", "password", "secret", "protected")
+
+
+def is_browser(prog_id_or_command: str) -> bool:
+	s = (prog_id_or_command or "").lower()
+	return any(b in s for b in _BROWSERS)
+
+
+def mail_program_registered() -> bool:
+	"""True when mailto: links open a mail program (Outlook, Thunderbird, Windows Mail), not a browser."""
+	try:
+		import winreg
+	except ImportError:
+		return False
+	try:
+		with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\mailto\UserChoice") as k:
+			prog = winreg.QueryValueEx(k, "ProgId")[0]
+			if prog:
+				return not is_browser(prog)
+	except OSError:
+		pass
+	try:
+		with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, r"mailto\shell\open\command") as k:
+			cmd = winreg.QueryValueEx(k, "")[0]
+			return bool(cmd) and not is_browser(cmd)
+	except OSError:
+		return False
+
+
+def report_settings(conf) -> dict:
+	"""Settings for a problem report, as text; nothing that looks secret."""
+	out = {}
+	for k in conf:
+		if k == "reportContact" or any(w in k.lower() for w in _SECRET):
+			continue
+		out[k] = str(conf[k])
+	return out

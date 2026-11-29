@@ -263,3 +263,60 @@ msgstr "แทรก %s แล้ว"
 
 msgid "Not in an editable text field"
 msgstr "ไม่ได้อยู่ในช่องพิมพ์ข้อความ"
+
+msgid "Reports a problem to the developer (the selected text and its braille can go along)"
+msgstr "แจ้งปัญหาให้ผู้พัฒนา (แนบข้อความที่เลือกและอักษรเบรลล์ได้)"
+
+msgid "Report a problem — ThaiBraille Studio"
+msgstr "แจ้งปัญหาการใช้งาน — ThaiBraille Studio"
+
+msgid "&What happened? A line is enough, e.g. what you were doing and what you got"
+msgstr "เกิดปัญหาอะไร บอกสั้นๆ ก็ได้ เช่น กำลังทำอะไร แล้วเห็นอะไร (&W)"
+
+msgid "Name, e-mail or phone to reach you (optional)"
+msgstr "ชื่อ อีเมล หรือเบอร์โทรสำหรับติดต่อกลับ (ไม่บังคับ)"
+
+msgid "&Attach the text and braille in question"
+msgstr "แนบข้อความและอักษรเบรลล์ที่เป็นปัญหา (&A)"
+
+msgid "Goes to %s with the program version, settings and recent errors (never the API key). A filled-in e-mail opens: just send it."
+msgstr "จะส่งถึง %s พร้อมรุ่นโปรแกรม การตั้งค่า และข้อผิดพลาดล่าสุดให้อัตโนมัติ (ไม่ส่ง API key) โปรแกรมจะเปิดหน้าอีเมลที่กรอกไว้ให้แล้ว เหลือแค่กดส่ง"
+
+msgid "&Send by e-mail"
+msgstr "ส่งทางอีเมล (&S)"
+
+msgid "Send on &GitHub"
+msgstr "ส่งทาง GitHub (&G)"
+
+msgid "&View what is sent"
+msgstr "ดูข้อมูลที่จะส่ง (&V)"
+
+msgid "Please say what happened (a line is enough)."
+msgstr "กรุณาพิมพ์ว่าเกิดปัญหาอะไร สั้นๆ ก็ได้"
+
+msgid "What is sent"
+msgstr "ข้อมูลที่จะส่ง"
+
+msgid "The GitHub issue page is open (sign in to GitHub): check it and press Submit new issue."
+msgstr "เปิดหน้าแจ้งปัญหาบน GitHub แล้ว (ต้องเข้าสู่ระบบ GitHub) ตรวจแล้วกด Submit new issue"
+
+msgid "Your mail program is open with a message to %s: check it and send."
+msgstr "เปิดโปรแกรมอีเมลพร้อมข้อความถึง %s แล้ว ตรวจแล้วกดส่ง"
+
+msgid "Gmail is open in the browser with a message to %s: check it and press Ctrl+Enter to send."
+msgstr "เปิด Gmail ในเบราว์เซอร์พร้อมข้อความถึง %s แล้ว ตรวจแล้วกด Ctrl+Enter เพื่อส่ง"
+
+msgid "The full report is on the clipboard (Ctrl+V) and saved in: %s"
+msgstr "รายงานฉบับเต็มอยู่ในคลิปบอร์ด (กด Ctrl+V วางได้) และบันทึกไว้ที่: %s"
+
+msgid "Report a problem"
+msgstr "แจ้งปัญหาการใช้งาน"
+
+msgid "Report a &problem..."
+msgstr "แจ้งปัญหา (&P)..."
+
+msgid "Report a problem..."
+msgstr "แจ้งปัญหา..."
+
+msgid "Cancel"
+msgstr "ยกเลิก"

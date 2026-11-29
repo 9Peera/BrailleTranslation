@@ -35,6 +35,7 @@ CONF_SPEC = {
 	"lines": "integer(default=0, min=0, max=200)",
 	"pageNumbers": "string(default='TopLeft')",
 	"printPages": "string(default='TopCorner')",
+	"reportContact": "string(default='')",
 	# margins of the default paper (braille-11x11.5); choosing another paper type sets its own
 	"marginTop": "integer(default=1, min=0, max=20)",
 	"marginBottom": "integer(default=0, min=0, max=20)",
@@ -239,6 +240,41 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		# Translators: spoken while translating.
 		ui.message(_("Translating to braille"))
 		self.translate(doc, lambda result: self.show_preview(doc, result))
+
+	@script(
+		# Translators: input gesture description.
+		description=_("Reports a problem to the developer (the selected text and its braille can go along)"),
+		gesture="kb:NVDA+alt+shift+r",
+	)
+	def script_reportProblem(self, gesture):
+		text = ""
+		try:
+			info = api.getFocusObject().makeTextInfo(textInfos.POSITION_SELECTION)
+			text = info.text if not info.isCollapsed else ""
+		except (RuntimeError, NotImplementedError, LookupError, AttributeError):
+			text = ""
+		wx.CallAfter(self.report_problem, text)
+
+	def report_problem(self, text: str = "", braille: str = "", description: str = ""):
+		from . import dialogs
+		gui.mainFrame.prePopup()
+		try:
+			d = dialogs.ReportDialog(gui.mainFrame, self, text=text, braille=braille, description=description)
+			d.Show()
+		finally:
+			gui.mainFrame.postPopup()
+
+	def app_name(self) -> str:
+		try:
+			import buildVersion
+			nvda = buildVersion.version
+		except Exception:  # noqa: BLE001
+			nvda = "?"
+		try:
+			addon = addonHandler.getCodeAddon().version
+		except Exception:  # noqa: BLE001
+			addon = "?"
+		return "NVDA %s, ส่วนเสริม ThaiBraille Studio %s" % (nvda, addon)
 
 	@script(
 		# Translators: input gesture description.

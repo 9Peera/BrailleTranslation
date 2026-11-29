@@ -30,7 +30,7 @@ typedef void(__cdecl* PFUNCPLUGINCMD)();
 struct FuncItem { wchar_t _itemName[64]; PFUNCPLUGINCMD _pFunc; int _cmdID; bool _init2Check; ShortcutKey* _pShKey; };
 
 static NppData npp;
-static const int kCommands = 9;
+static const int kCommands = 10;
 static FuncItem funcs[kCommands];
 static ShortcutKey keyPreview = { true, true, true, 'B' };   // Ctrl+Alt+Shift+B
 static ShortcutKey keyPrintPage = { true, true, true, 'P' }; // Ctrl+Alt+Shift+P (change in Settings > Shortcut Mapper)
@@ -233,6 +233,19 @@ static void __cdecl CmdPrintPage()
     SetFocus(sci);
 }
 
+// Problem report: the selection (if any) goes along; Studio asks what happened and opens the filled-in e-mail.
+static void __cdecl CmdReport()
+{
+    HWND sci = CurrentScintilla();
+    UINT cp = SendMessageW(sci, SCI_GETCODEPAGE, 0, 0) == 65001 ? CP_UTF8 : CP_ACP;
+    intptr_t a = SendMessageW(sci, SCI_GETSELECTIONSTART, 0, 0), b = SendMessageW(sci, SCI_GETSELECTIONEND, 0, 0);
+    const char* doc = (const char*)SendMessageW(sci, SCI_GETCHARACTERPOINTER, 0, 0);
+    std::wstring sel = doc && b > a ? Widen(doc + a, (size_t)(b - a), cp) : L"";
+    std::wstring dir = TempDir(), input = dir + L"\\npp-report.txt";
+    WriteUtf8(input, sel);
+    RunStudio(L"--mode report --app Notepad++ --input " + Quote(input));
+}
+
 static void __cdecl CmdPreview() { Run(L"preview", true); }
 static void __cdecl CmdCorrect() { Run(L"correct", false); }
 static void __cdecl CmdEmboss() { Run(L"emboss", true); }
@@ -262,7 +275,8 @@ extern "C" __declspec(dllexport) void setInfo(NppData data)
     Set(5, L"บันทึก BRF...", CmdSaveBrf);
     Set(6, L"บันทึก PEF...", CmdSavePef);
     Set(7, L"ตั้งค่า...", CmdSettings);
-    Set(8, L"เกี่ยวกับ", CmdAbout);
+    Set(8, L"แจ้งปัญหา...", CmdReport);
+    Set(9, L"เกี่ยวกับ", CmdAbout);
 }
 
 extern "C" __declspec(dllexport) FuncItem* getFuncsArray(int* count) { *count = kCommands; return funcs; }

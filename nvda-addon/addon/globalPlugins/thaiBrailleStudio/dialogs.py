@@ -56,8 +56,11 @@ class PreviewDialog(wx.Dialog):
 		self.correctButton = buttons.addButton(self, label=_("&Correct word..."))
 		# Translators: button that saves BRF/PEF files.
 		self.saveButton = buttons.addButton(self, label=_("&Save braille file..."))
+		# Translators: button that reports a problem with this braille.
+		self.reportButton = buttons.addButton(self, label=_("Report a &problem..."))
 		closeButton = buttons.addButton(self, id=wx.ID_CLOSE, label=_("Close"))
 		main.addItem(buttons)
+		self.reportButton.Bind(wx.EVT_BUTTON, lambda e: self.plugin.report_problem(self.doc.text[:1500], self.model.text[:1500]))
 		self.gotoButton.Bind(wx.EVT_BUTTON, lambda e: self.goto_source())
 		self.correctButton.Bind(wx.EVT_BUTTON, lambda e: self.correct())
 		self.saveButton.Bind(wx.EVT_BUTTON, lambda e: self.save())
@@ -318,3 +321,115 @@ class CorrectionDialog(wx.Dialog):
 		if self.mode.GetSelection() == 0:
 			return "Braille", self.sixKey.editor.dots, scope, word
 		return "Text", self.text.GetValue().strip(), scope, word
+
+
+class ReportDialog(wx.Dialog):
+	"""Problem report: the user says what happened; versions, settings, the text and braille and recent errors go
+	along. Opens a filled-in e-mail (mail program, else Gmail in the browser) or GitHub issue."""
+
+	def __init__(self, parent, plugin, text: str = "", braille: str = "", description: str = ""):
+		# Translators: title of the problem report dialog.
+		super().__init__(parent, title=_("Report a problem — ThaiBraille Studio"))
+		import config
+		self.plugin = plugin
+		self.text = text
+		self.braille = braille
+		main = guiHelper.BoxSizerHelper(self, orientation=wx.VERTICAL)
+		self.what = main.addLabeledControl(
+			# Translators: label of the problem description (a line is enough).
+			_("&What happened? A line is enough, e.g. what you were doing and what you got"),
+			wx.TextCtrl, style=wx.TE_MULTILINE, size=(480, 110))
+		self.what.SetValue(description)
+		self.contact = main.addLabeledControl(
+			# Translators: label of the optional contact field.
+			_("Name, e-mail or phone to reach you (optional)"), wx.TextCtrl)
+		self.contact.SetValue(config.conf["thaiBrailleStudio"]["reportContact"])
+		# Translators: checkbox that attaches the selected text and its braille.
+		self.attach = wx.CheckBox(self, label=_("&Attach the text and braille in question"))
+		self.attach.SetValue(True)
+		self.attach.Show(bool(text or braille))
+		main.addItem(self.attach)
+		# Translators: what a problem report contains; %s is the e-mail address.
+		info = _("Goes to %s with the program version, settings and recent errors (never the API key). A filled-in e-mail opens: just send it.")
+		main.addItem(wx.StaticText(self, label=info % logic.SUPPORT_EMAIL))
+		buttons = guiHelper.ButtonHelper(wx.HORIZONTAL)
+		# Translators: button that sends the report by e-mail.
+		send = buttons.addButton(self, label=_("&Send by e-mail"))
+		# Translators: button that sends the report as a GitHub issue.
+		github = buttons.addButton(self, label=_("Send on &GitHub"))
+		# Translators: button that shows the whole report.
+		view = buttons.addButton(self, label=_("&View what is sent"))
+		cancel = buttons.addButton(self, id=wx.ID_CANCEL, label=_("Cancel"))
+		main.addItem(buttons)
+		send.Bind(wx.EVT_BUTTON, lambda e: self.run("email"))
+		github.Bind(wx.EVT_BUTTON, lambda e: self.run("github"))
+		view.Bind(wx.EVT_BUTTON, lambda e: self.run("view"))
+		cancel.Bind(wx.EVT_BUTTON, lambda e: self.Destroy())
+		self.EscapeId = wx.ID_CANCEL
+		sizer = wx.BoxSizer(wx.VERTICAL)
+		sizer.Add(main.sizer, border=guiHelper.BORDER_FOR_DIALOGS, flag=wx.ALL | wx.EXPAND)
+		self.SetSizerAndFit(sizer)
+		self.CentreOnScreen()
+		self.what.SetFocus()
+
+	def params(self) -> dict:
+		import config
+		from . import profile_from_config
+		attach = self.attach.IsShown() and self.attach.GetValue()
+		p = {
+			"description": self.what.GetValue().strip(),
+			"contact": self.contact.GetValue().strip(),
+			"app": self.plugin.app_name(),
+			"settings": logic.report_settings(config.conf["thaiBrailleStudio"]),
+			"profile": profile_from_config(),
+		}
+		if attach and self.text:
+			p["text"] = self.text[:1500]
+		if attach and self.braille:
+			p["braille"] = self.braille
+		return p
+
+	def run(self, how: str):
+		if not self.what.GetValue().strip():
+			# Translators: shown when the description is empty.
+			gui.messageBox(_("Please say what happened (a line is enough)."), self.GetTitle(), wx.OK, self)
+			self.what.SetFocus()
+			return
+		import config
+		import threading
+		params = self.params()
+		config.conf["thaiBrailleStudio"]["reportContact"] = params["contact"]
+
+		def worker():
+			try:
+				r = self.plugin.client().call("report.build", params)
+				wx.CallAfter(self.done, how, r)
+			except Exception as e:  # noqa: BLE001 - shown to the user
+				wx.CallAfter(gui.messageBox, str(e), self.GetTitle(), wx.OK | wx.ICON_ERROR)
+
+		threading.Thread(target=worker, name="ThaiBrailleStudio-report", daemon=True).start()
+
+	def done(self, how: str, r: dict):
+		import api
+		import os
+		import webbrowser
+		if how == "view":
+			ui.browseableMessage(r["body"], _("What is sent"))
+			return
+		api.copyToClip(r["subject"] + "\r\n\r\n" + r["body"].replace("\n", "\r\n"))
+		if how == "github":
+			webbrowser.open(r["github"])
+			# Translators: after opening the GitHub issue page.
+			what = _("The GitHub issue page is open (sign in to GitHub): check it and press Submit new issue.")
+		elif logic.mail_program_registered():
+			os.startfile(r["mailto"])
+			# Translators: after opening the mail program; %s is the e-mail address.
+			what = _("Your mail program is open with a message to %s: check it and send.") % r["to"]
+		else:
+			webbrowser.open(r["gmail"])
+			# Translators: after opening Gmail; %s is the e-mail address.
+			what = _("Gmail is open in the browser with a message to %s: check it and press Ctrl+Enter to send.") % r["to"]
+		self.Destroy()
+		# Translators: where the full report is; %s is the file path.
+		where = _("The full report is on the clipboard (Ctrl+V) and saved in: %s") % r["file"]
+		gui.messageBox(what + "\n\n" + where, _("Report a problem"), wx.OK)

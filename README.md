@@ -130,3 +130,5 @@ scripts/                  fetch-liblouis.ps1, build.ps1, build.sh, collect_table
 > **ตั้งค่า Typhoon OCR ด้วย API key:** ดู [วิธีเชื่อมต่อ Typhoon OCR](docs/typhoon-ocr.md) — ขั้นตอนละเอียด ตั้งแต่ขอ key จนทดสอบการเชื่อมต่อ
 
 > **กระดาษ ระยะขอบ เลขหน้า และหน้าอ้างอิงตาดี:** ดู [หน้ากระดาษและหน้าอ้างอิงตาดี](docs/layout.md)
+
+> **แจ้งปัญหาการใช้งาน:** ปุ่ม "แจ้งปัญหา..." ใน Word, Notepad++, หน้าต่างตัวอย่าง, เมนูเริ่ม และ NVDA+Alt+Shift+R — ดู [วิธีแจ้งปัญหา](docs/report.md)

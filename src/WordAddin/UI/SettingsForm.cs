@@ -18,6 +18,7 @@ namespace ThaiBraille.WordAddin.UI
         private readonly ComboBox _printPages = Combo(AddinSettings.PrintPageNames);
         private readonly TextBox _shortcut = new TextBox { Width = 200, ShortcutsEnabled = false };
         private string _inkPaper;
+        private readonly string _reportContact;
         private bool _loading = true;
         private readonly Label _paperInfo = new Label { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 2, 0, 6) };
         private readonly CheckBox _space = new CheckBox { Text = "เว้นช่องระหว่างคำไทย (&W)", AutoSize = true };
@@ -49,6 +50,7 @@ namespace ThaiBraille.WordAddin.UI
 
             _table.SelectedIndex = Math.Max(0, Array.IndexOf(AddinSettings.Tables, s.Table));
             _inkPaper = s.Paper;
+            _reportContact = s.ReportContact;
             _width.Value = s.Width; _lines.Value = s.Lines; _indent.Value = s.Indent;
             _mTop.Value = s.MarginTop; _mBottom.Value = s.MarginBottom; _mLeft.Value = s.MarginLeft; _mRight.Value = s.MarginRight;
             _pageNumbers.SelectedIndex = Math.Max(0, Array.IndexOf(AddinSettings.PageNumberModes, s.PageNumbers));
@@ -195,6 +197,7 @@ namespace ThaiBraille.WordAddin.UI
                 Table = AddinSettings.Tables[_table.SelectedIndex], Paper = ink,
                 MarginTop = (int)_mTop.Value, MarginBottom = (int)_mBottom.Value, MarginLeft = (int)_mLeft.Value, MarginRight = (int)_mRight.Value,
                 PrintPages = AddinSettings.PrintPageModes[Math.Max(0, _printPages.SelectedIndex)], PrintPageShortcut = _shortcut.Text.Trim(),
+                ReportContact = _reportContact ?? "",
                 Width = (int)_width.Value, Lines = (int)_lines.Value, Indent = (int)_indent.Value,
                 PageNumbers = AddinSettings.PageNumberModes[_pageNumbers.SelectedIndex],
                 SpaceWords = _space.Checked, ReviewMarks = _marks.Checked, Interline = _interline.Checked,

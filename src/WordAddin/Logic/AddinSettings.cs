@@ -18,7 +18,8 @@ namespace ThaiBraille.WordAddin.Logic
         public string PrintPages = "TopCorner";      // print page references ([[หน้า n]] markers): top right
         public int MarginTop = 1, MarginBottom;      // lines (defaults: A4)
         public int MarginLeft = 2, MarginRight = 1;  // cells
-        public string PrintPageShortcut = DefaultPrintPageShortcut;   // Word: insert a print page reference
+        public string PrintPageShortcut = DefaultPrintPageShortcut;
+        public string ReportContact = "";            // remembered for the next problem report   // Word: insert a print page reference
         public const string DefaultPrintPageShortcut = "Ctrl+Alt+Shift+P";
         public bool SpaceWords;
         public bool ReviewMarks;
@@ -88,7 +89,7 @@ namespace ThaiBraille.WordAddin.Logic
                 ["Interline"] = Interline ? "1" : "0", ["ServerPath"] = ServerPath ?? "",
                 ["OcrEngine"] = OcrEngine ?? "auto", ["OcrUrl"] = OcrUrl ?? "", ["OcrModel"] = OcrModel ?? "", ["TesseractPath"] = TesseractPath ?? "", ["AutoUpdateOcr"] = AutoUpdateOcr ? "1" : "0",
                 ["EmbosserModel"] = EmbosserId ?? "generic", ["EmbosserPaper"] = EmbosserPaper ?? "", ["Duplex"] = Duplex ? "1" : "0",
-                ["PrintPages"] = PrintPages ?? "Line", ["PrintPageShortcut"] = PrintPageShortcut ?? "",
+                ["PrintPages"] = PrintPages ?? "TopCorner", ["PrintPageShortcut"] = PrintPageShortcut ?? "", ["ReportContact"] = ReportContact ?? "",
                 ["MarginTop"] = MarginTop.ToString(ci), ["MarginBottom"] = MarginBottom.ToString(ci),
                 ["MarginLeft"] = MarginLeft.ToString(ci), ["MarginRight"] = MarginRight.ToString(ci),
             };
@@ -120,6 +121,7 @@ namespace ThaiBraille.WordAddin.Logic
             if (d.TryGetValue("TesseractPath", out v)) s.TesseractPath = (v ?? "").Trim();
             s.AutoUpdateOcr = Bool(d, "AutoUpdateOcr", true);
             if (d.TryGetValue("PrintPages", out v) && Array.IndexOf(PrintPageModes, v) >= 0) s.PrintPages = v;
+            if (d.TryGetValue("ReportContact", out v)) s.ReportContact = v ?? "";
             if (d.TryGetValue("PrintPageShortcut", out v)) s.PrintPageShortcut = v == "" || KeyShortcut.TryParse(v, out _, out _) ? v : DefaultPrintPageShortcut;
             if (d.ContainsKey("MarginTop"))
             {

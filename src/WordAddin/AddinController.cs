@@ -72,6 +72,24 @@ namespace ThaiBraille.WordAddin
             try { doc.Activate(); } catch { }
         }
 
+        public override string AppName
+        {
+            get { try { return "Microsoft Word " + (string)_app.Version + " (build " + (string)_app.Build + ")"; } catch { return "Microsoft Word"; } }
+        }
+
+        /// <summary>"แจ้งปัญหา" from the ribbon: the selected text (if any) is attached with its braille.</summary>
+        public void ReportProblem()
+        {
+            string text = null;
+            try
+            {
+                dynamic sel = _app.Selection;
+                if ((int)sel.End > (int)sel.Start) text = PlainText.ToTranslatorText((string)sel.Text ?? "");
+            }
+            catch { }
+            ReportProblem(Owner(), "", text, null);
+        }
+
         /// <summary>Inserts [[หน้า n]] at the cursor; n = the page after the last marker above the cursor.</summary>
         public void InsertPrintPage()
         {
