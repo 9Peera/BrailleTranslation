@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main, develop]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -70,7 +71,7 @@ jobs:
           Copy-Item build/npp-x64/Release/ThaiBrailleStudio.dll "$pkg/npp/x64/"
           Copy-Item build/npp-x86/Release/ThaiBrailleStudio.dll "$pkg/npp/x86/"
           Copy-Item scripts/install.ps1, scripts/install.cmd "$pkg/"
-          Copy-Item docs/word-addin.md, docs/notepad.md, docs/import.md, docs/back-translation.md "$pkg/docs/"
+          Copy-Item docs/word-addin.md, docs/notepad.md, docs/import.md, docs/back-translation.md, docs/typhoon-ocr.md "$pkg/docs/"
       - name: Notepad++ plugin exports (64-bit and 32-bit)
         shell: pwsh
         run: |
@@ -170,3 +171,33 @@ jobs:
           path: |
             data/ocr/engines.json
             data/ocr/typhoon-ocr-prompt.txt
+
+  # A tag v* (e.g. v0.1.0) that passes every test is published as a GitHub Release with ready-to-install files.
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+      - name: Package
+        run: |
+          set -e
+          v="${GITHUB_REF_NAME#v}"
+          mkdir -p out
+          (cd art/thaibraille-studio-windows && zip -qr "../../out/ThaiBrailleStudio-Windows-$v.zip" .)
+          cp art/thaibraille-studio-win-x64/*.nvda-addon out/
+          (cd art/thaibraille-studio-win-x64 && zip -qr "../../out/tbs-win-x64-$v.zip" tbs)
+          (cd out && sha256sum * > SHA256SUMS.txt)
+          ls -la out
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""; case "$GITHUB_REF_NAME" in v0.*|*-*) pre="--prerelease";; esac
+          gh release create "$GITHUB_REF_NAME" out/* --title "Thai Braille Studio $GITHUB_REF_NAME" --notes-file docs/release-notes.md $pre
