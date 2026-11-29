@@ -263,7 +263,8 @@ public sealed class CoreService : IDisposable
                         ["flags"] = Flags(s.Flags), ["ruleId"] = s.RuleId,
                     });
                 }
-                lines.Add(new JsonObject { ["cells"] = rendered[li++], ["spans"] = spans, ["pageNumber"] = line.IsPageNumber ? true : null });
+                lines.Add(new JsonObject { ["cells"] = rendered[li++], ["spans"] = spans, ["pageNumber"] = line.IsPageNumber ? true : null,
+                    ["printPageChange"] = line.IsPrintPage ? true : null, ["printPage"] = line.PrintPage });
             }
             pages.Add(new JsonObject { ["number"] = page.Number, ["lines"] = lines });
         }
@@ -380,12 +381,32 @@ public sealed class CoreService : IDisposable
                 ReviewMarks = pr["reviewMarks"]?.GetValue<bool>() ?? false,
                 MarkdownHeadings = pr["markdown"]?.GetValue<bool>() ?? false,
                 PageNumbers = Enum.Parse<PageNumberPosition>(pr["pageNumbers"]?.GetValue<string>() ?? "None", true),
+                PrintPages = Enum.Parse<PrintPagePosition>(pr["printPages"]?.GetValue<string>() ?? "TopCorner", true),
+                MarginTop = pr["marginTop"]?.GetValue<int>() ?? 0,
+                MarginBottom = pr["marginBottom"]?.GetValue<int>() ?? 0,
+                MarginLeft = pr["marginLeft"]?.GetValue<int>() ?? 0,
+                MarginRight = pr["marginRight"]?.GetValue<int>() ?? 0,
             };
-            if (pr["paper"]?.GetValue<string>() is string paper && BrailleProfile.Papers.TryGetValue(paper, out var size))
+            if (pr["paper"]?.GetValue<string>() is string paper)
             {
-                var (c, l) = BrailleProfile.FitPaper(size.W, size.H);
-                p = p with { CellsPerLine = pr["width"] is null ? c : p.CellsPerLine, LinesPerPage = pr["lines"] is null ? l : p.LinesPerPage };
+                if (!BrailleProfile.Papers.TryGetValue(paper, out var pt)) throw new ArgumentException($"Unknown paper '{paper}'");
+                // Width/lines given = characters/lines of text; the margins are added around them.
+                p = p with
+                {
+                    MarginTop = pr["marginTop"]?.GetValue<int>() ?? pt.Top, MarginBottom = pr["marginBottom"]?.GetValue<int>() ?? pt.Bottom,
+                    MarginLeft = pr["marginLeft"]?.GetValue<int>() ?? pt.Left, MarginRight = pr["marginRight"]?.GetValue<int>() ?? pt.Right,
+                };
+                p = p with
+                {
+                    CellsPerLine = pr["width"] is null ? pt.Cells : p.CellsPerLine + p.MarginLeft + p.MarginRight,
+                    LinesPerPage = pr["lines"] is null ? pt.Lines : p.LinesPerPage + p.MarginTop + p.MarginBottom,
+                };
             }
+            else p = p with
+            {
+                CellsPerLine = p.CellsPerLine + p.MarginLeft + p.MarginRight,
+                LinesPerPage = p.LinesPerPage + p.MarginTop + p.MarginBottom,
+            };
         }
         if (p.CellsPerLine < 4 || p.CellsPerLine > 200 || p.LinesPerPage < 1 || p.LinesPerPage > 200)
             throw new ArgumentException("width must be 4–200 cells and lines 1–200");

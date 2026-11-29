@@ -11,7 +11,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>Thai Braille Studio</Product>
     <Authors>Peera Pilarit</Authors>
     <Copyright>GPL-2.0</Copyright>

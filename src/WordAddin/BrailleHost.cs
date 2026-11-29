@@ -255,9 +255,11 @@ namespace ThaiBraille.WordAddin
             var model = _settings.Model;
             int cells = _settings.EffectiveCells, lines = _settings.EffectiveLines;
             if (cells <= 0 || lines <= 0) { var size = MeasuredLayout(res); if (cells <= 0) cells = size.Item1; if (lines <= 0) lines = size.Item2; }
-            var job = Embossers.Job(model, res.Brf ?? "", cells, lines, _settings.Duplex, _settings.Copies);
-            var msg = string.Format("ส่งอักษรเบรลล์ {0} หน้า ({1} ช่อง × {2} บรรทัด{3}) ไปยัง \"{4}\" ({5}) จำนวน {6} ชุด?",
-                res.PageCount, cells, lines, _settings.Duplex && model.Duplex ? ", พิมพ์สองหน้า" : "", _settings.Embosser, model.Name, _settings.Copies);
+            bool booklet = _settings.Booklet;
+            var job = Embossers.Job(model, res.Brf ?? "", cells, lines, _settings.Duplex, _settings.Copies, booklet);
+            var msg = string.Format("ส่งอักษรเบรลล์ {0} หน้า ({1} ตัวอักษร × {2} บรรทัด{3}) ไปยัง \"{4}\" ({5}) จำนวน {6} ชุด?",
+                res.PageCount, cells, lines, booklet ? ", บุ๊กเล็ต" : _settings.Duplex && model.Duplex ? ", พิมพ์สองหน้า" : "", _settings.Embosser, model.Name, _settings.Copies);
+            if (booklet) msg += "\n\nบุ๊กเล็ต: ตั้งชนิดการพิมพ์ (Print type) ที่แผงควบคุมของเครื่องเป็น booklet ก่อน แล้วใส่กระดาษแผ่นแนวนอน";
             if (!model.SendsLayout && model.Id != "generic") msg += "\n\nรุ่นนี้ต้องตั้งขนาดหน้าที่แผงควบคุมของเครื่องให้ตรงกันก่อน";
             if (res.Review.Count > 0) msg += string.Format("\n\nมี {0} คำที่ควรตรวจก่อนพิมพ์", res.Review.Count);
             if (res.HardSplits > 0) msg += string.Format("\nมีการตัดกลางคำ {0} ครั้ง", res.HardSplits);

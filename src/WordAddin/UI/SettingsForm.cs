@@ -10,14 +10,19 @@ namespace ThaiBraille.WordAddin.UI
     public sealed class SettingsForm : Form
     {
         private readonly ComboBox _table = Combo(AddinSettings.TableNames);
-        private readonly ComboBox _paper = Combo(AddinSettings.PaperNames);
         private readonly NumericUpDown _width = Num(0, 200);
         private readonly NumericUpDown _lines = Num(0, 200);
         private readonly NumericUpDown _indent = Num(0, 10);
+        private readonly NumericUpDown _mTop = Num(0, 20), _mBottom = Num(0, 20), _mLeft = Num(0, 20), _mRight = Num(0, 20);
         private readonly ComboBox _pageNumbers = Combo(AddinSettings.PageNumberNames);
+        private readonly ComboBox _printPages = Combo(AddinSettings.PrintPageNames);
+        private readonly TextBox _shortcut = new TextBox { Width = 200, ShortcutsEnabled = false };
+        private string _inkPaper;
+        private bool _loading = true;
+        private readonly Label _paperInfo = new Label { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 2, 0, 6) };
         private readonly CheckBox _space = new CheckBox { Text = "เว้นช่องระหว่างคำไทย (&W)", AutoSize = true };
         private readonly CheckBox _marks = new CheckBox { Text = "ทำเครื่องหมายจุด 7–8 ที่คำที่ควรตรวจ (เฉพาะตัวอย่าง) (&M)", AutoSize = true };
-        private readonly CheckBox _interline = new CheckBox { Text = "พิมพ์ข้อความใต้บรรทัดอักษรเบรลล์ เมื่อพิมพ์ด้วยเครื่องพิมพ์ปกติ (&I)", AutoSize = true };
+        private readonly CheckBox _interline = new CheckBox { Text = "พิมพ์ข้อความตาดีใต้บรรทัดอักษรเบรลล์ เมื่อพิมพ์ด้วยเครื่องพิมพ์ปกติ (&I)", AutoSize = true };
         private readonly ComboBox _embosser = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Width = 360 };
         private readonly ComboBox _model = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 360 };
         private readonly ComboBox _embPaper = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 360 };
@@ -34,7 +39,7 @@ namespace ThaiBraille.WordAddin.UI
 
         public AddinSettings Result { get; private set; }
 
-        public SettingsForm(AddinSettings s, Func<string> updateOcrNow = null, Func<string, string, string, string> testOcr = null)
+        public SettingsForm(AddinSettings s, Func<string> updateOcrNow = null, Func<string, string, string, string> testOcr = null, bool showShortcut = true)
         {
             Text = "ตั้งค่า Thai Braille Studio";
             Font = new Font("Tahoma", 10f);
@@ -43,17 +48,26 @@ namespace ThaiBraille.WordAddin.UI
             Padding = new Padding(10);
 
             _table.SelectedIndex = Math.Max(0, Array.IndexOf(AddinSettings.Tables, s.Table));
-            _paper.SelectedIndex = Math.Max(0, Array.IndexOf(AddinSettings.Papers, s.Paper));
+            _inkPaper = s.Paper;
             _width.Value = s.Width; _lines.Value = s.Lines; _indent.Value = s.Indent;
+            _mTop.Value = s.MarginTop; _mBottom.Value = s.MarginBottom; _mLeft.Value = s.MarginLeft; _mRight.Value = s.MarginRight;
             _pageNumbers.SelectedIndex = Math.Max(0, Array.IndexOf(AddinSettings.PageNumberModes, s.PageNumbers));
+            _printPages.SelectedIndex = Math.Max(0, Array.IndexOf(AddinSettings.PrintPageModes, s.PrintPages));
+            _shortcut.Text = s.PrintPageShortcut ?? "";
+            _shortcut.AccessibleName = "คีย์ลัดแทรกหน้าอ้างอิงตาดีใน Word";
+            _shortcut.AccessibleDescription = "กดคีย์ที่ต้องการ เช่น Ctrl+Alt+Shift+P (ต้องมี Ctrl หรือ Alt) · Backspace หรือ Delete = ไม่ใช้คีย์ลัด";
+            _shortcut.KeyDown += OnShortcutKey;
+            _shortcut.KeyPress += (o, e) => e.Handled = true;
             _space.Checked = s.SpaceWords; _marks.Checked = s.ReviewMarks; _interline.Checked = s.Interline;
             try { foreach (string p in PrinterSettings.InstalledPrinters) _embosser.Items.Add(p); } catch { }
             _embosser.Text = s.Embosser ?? "";
             _model.Items.AddRange(Embossers.All);
             _model.SelectedItem = s.Model;
-            FillPapers(s.EmbosserPaper);
+            FillPapers(s.EmbosserId == "generic" ? s.Paper : s.EmbosserPaper);
             _duplex.Checked = s.Duplex;
             _model.SelectedIndexChanged += (o, e) => FillPapers(null);
+            _embPaper.SelectedIndexChanged += (o, e) => OnPaperChanged();
+            foreach (var n in new[] { _mTop, _mBottom, _mLeft, _mRight, _width, _lines }) n.ValueChanged += (o, e) => ShowPaperInfo();
             _copies.Value = Math.Max(1, s.Copies);
             _server.Text = s.ServerPath ?? "";
             _ocr.SelectedIndex = Math.Max(0, Array.IndexOf(AddinSettings.OcrEngines, s.OcrEngine));
@@ -65,19 +79,25 @@ namespace ThaiBraille.WordAddin.UI
             _tesseract.AccessibleName = "ตำแหน่ง tesseract.exe (เว้นว่าง = หาอัตโนมัติ)";
 
             var t = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Fill };
-            Row(t, "ตารางอักษรเบรลล์ (&G)", _table);
-            Row(t, "ขนาดกระดาษ (&P)", _paper);
-            Row(t, "รุ่นเครื่องพิมพ์อักษรเบรลล์ (&Y)", _model);
-            Row(t, "กระดาษของเครื่อง (&A)", _embPaper);
+            Row(t, "การแปล (&G)", _table);
+            Row(t, "เครื่องพิมพ์อักษรเบรลล์ (&Y)", _model);
+            Row(t, "ชนิดกระดาษ (&P)", _embPaper);
+            Row(t, "", _paperInfo);
             Row(t, "", _duplex);
-            Row(t, "ช่องต่อบรรทัด (0 = ตามกระดาษของเครื่อง) (&C)", _width);
-            Row(t, "บรรทัดต่อหน้า (0 = ตามกระดาษของเครื่อง) (&L)", _lines);
-            Row(t, "ย่อหน้า (ช่อง) (&N)", _indent);
-            Row(t, "เลขหน้า (&U)", _pageNumbers);
+            Row(t, "ตัวอักษรต่อบรรทัด (0 = ตามกระดาษที่เลือก) (&C)", _width);
+            Row(t, "บรรทัดต่อหน้า (0 = ตามกระดาษที่เลือก) (&L)", _lines);
+            Row(t, "ระยะขอบบน (บรรทัด) (&B)", _mTop);
+            Row(t, "ระยะขอบล่าง (บรรทัด) (&X)", _mBottom);
+            Row(t, "ระยะขอบซ้าย (ตัวอักษร) (&Z)", _mLeft);
+            Row(t, "ระยะขอบขวา (ตัวอักษร) (&V)", _mRight);
+            Row(t, "ย่อหน้า (ตัวอักษร) (&N)", _indent);
+            Row(t, "ตำแหน่งเลขหน้าอักษรเบรลล์ (&U)", _pageNumbers);
+            Row(t, "ตำแหน่งหน้าอ้างอิงตาดี (&F)", _printPages);
+            if (showShortcut) Row(t, "คีย์ลัดแทรกหน้าอ้างอิงตาดีใน Word (&H)", _shortcut);
             Row(t, "", _space);
             Row(t, "", _marks);
             Row(t, "", _interline);
-            Row(t, "เครื่องพิมพ์อักษรเบรลล์ (&E)", _embosser);
+            Row(t, "เลือกเครื่องพิมพ์อักษรเบรลล์ (&E)", _embosser);
             Row(t, "จำนวนชุด (&O)", _copies);
             var browse = new Button { Text = "เลือก...", AutoSize = true };
             browse.Click += (o, e) =>
@@ -156,6 +176,8 @@ namespace ThaiBraille.WordAddin.UI
             t.Controls.Add(bp, 1, t.RowCount); t.RowCount++;
             Controls.Add(t);
             AcceptButton = ok; CancelButton = cancel;
+            _loading = false;
+            ShowPaperInfo();
         }
 
         private AddinSettings Collect()
@@ -163,14 +185,21 @@ namespace ThaiBraille.WordAddin.UI
             var path = _server.Text.Trim();
             if (path.Length > 0 && !File.Exists(path))
                 MessageBox.Show(this, "ไม่พบไฟล์ " + path + " — จะหาตัวแปลอัตโนมัติแทน", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            var paper = _embPaper.SelectedItem as EmbosserPaper;
+            bool file = SelectedModel.Id == "generic";
+            // For a braille file the paper type is also the ink paper; for an Index embosser the ink print keeps a
+            // standard size (the embosser paper when it is one, else the last one chosen).
+            var ink = paper != null && Array.IndexOf(AddinSettings.Papers, paper.Id) >= 0 ? paper.Id : (_inkPaper ?? "a4");
             return new AddinSettings
             {
-                Table = AddinSettings.Tables[_table.SelectedIndex], Paper = AddinSettings.Papers[_paper.SelectedIndex],
+                Table = AddinSettings.Tables[_table.SelectedIndex], Paper = ink,
+                MarginTop = (int)_mTop.Value, MarginBottom = (int)_mBottom.Value, MarginLeft = (int)_mLeft.Value, MarginRight = (int)_mRight.Value,
+                PrintPages = AddinSettings.PrintPageModes[Math.Max(0, _printPages.SelectedIndex)], PrintPageShortcut = _shortcut.Text.Trim(),
                 Width = (int)_width.Value, Lines = (int)_lines.Value, Indent = (int)_indent.Value,
                 PageNumbers = AddinSettings.PageNumberModes[_pageNumbers.SelectedIndex],
                 SpaceWords = _space.Checked, ReviewMarks = _marks.Checked, Interline = _interline.Checked,
                 Embosser = _embosser.Text.Trim(), Copies = (int)_copies.Value, ServerPath = File.Exists(path) ? path : "",
-                EmbosserId = SelectedModel.Id, EmbosserPaper = _embPaper.SelectedItem is EmbosserPaper ep ? ep.Id : "",
+                EmbosserId = SelectedModel.Id, EmbosserPaper = !file && paper != null ? paper.Id : "",
                 Duplex = _duplex.Checked && SelectedModel.Duplex,
                 OcrEngine = AddinSettings.OcrEngines[Math.Max(0, _ocr.SelectedIndex)], OcrUrl = _ocrUrl.Text.Trim(),
                 OcrModel = _ocrModel.Text.Trim(), TesseractPath = _tesseract.Text.Trim(), AutoUpdateOcr = _autoOcr.Checked,
@@ -185,9 +214,50 @@ namespace ThaiBraille.WordAddin.UI
             _embPaper.Items.Clear();
             _embPaper.Items.AddRange(m.Papers);
             _embPaper.SelectedItem = Embossers.FindPaper(m, selectId);
-            _duplex.Enabled = m.Duplex;
             _width.Maximum = Math.Min(200, m.MaxCells);
             _lines.Maximum = Math.Min(200, m.MaxLines);
+            OnPaperChanged();
+        }
+
+        /// <summary>A new paper type brings its own well-centred margins and fills the page (0 = from the paper).</summary>
+        private void OnPaperChanged()
+        {
+            var p = _embPaper.SelectedItem as EmbosserPaper;
+            if (p == null) return;
+            if (!_loading)
+            {
+                _mTop.Value = p.Top; _mBottom.Value = p.Bottom; _mLeft.Value = p.Left; _mRight.Value = p.Right;
+                _width.Value = 0; _lines.Value = 0;
+            }
+            _duplex.Enabled = SelectedModel.Duplex && !p.Booklet;
+            ShowPaperInfo();
+        }
+
+        private void ShowPaperInfo()
+        {
+            var p = _embPaper.SelectedItem as EmbosserPaper;
+            if (p == null) { _paperInfo.Text = ""; return; }
+            int cells = _width.Value > 0 ? (int)_width.Value : p.Cells - (int)_mLeft.Value - (int)_mRight.Value;
+            int lines = _lines.Value > 0 ? (int)_lines.Value : p.Lines - (int)_mTop.Value - (int)_mBottom.Value;
+            int wholeCells = cells + (int)_mLeft.Value + (int)_mRight.Value, wholeLines = lines + (int)_mTop.Value + (int)_mBottom.Value;
+            var text = string.Format("ข้อความ {0} ตัวอักษร × {1} บรรทัด · หน้ากระดาษพิมพ์ได้ {2} × {3}", cells, lines, p.Cells, p.Lines);
+            if (wholeCells > p.Cells || wholeLines > p.Lines) text += " — เกินหน้ากระดาษ ลดตัวอักษร/บรรทัดหรือระยะขอบ";
+            if (p.Booklet) text += " · บุ๊กเล็ต: แผ่นแนวนอนพับครึ่ง หน้าละครึ่งแผ่น";
+            _paperInfo.Text = text;
+            _paperInfo.AccessibleName = text;
+        }
+
+        /// <summary>The shortcut box records the keys pressed: Ctrl/Alt + a letter, digit or F-key.</summary>
+        private void OnShortcutKey(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Tab && !e.Control && !e.Alt) return;            // keep Tab for moving on
+            e.SuppressKeyPress = true; e.Handled = true;
+            if ((e.KeyCode == Keys.Back || e.KeyCode == Keys.Delete) && e.Modifiers == Keys.None) { _shortcut.Text = ""; return; }
+            if (e.KeyCode == Keys.ControlKey || e.KeyCode == Keys.ShiftKey || e.KeyCode == Keys.Menu) return;
+            var mods = (e.Control ? KeyShortcut.Mods.Ctrl : 0) | (e.Alt ? KeyShortcut.Mods.Alt : 0) | (e.Shift ? KeyShortcut.Mods.Shift : 0);
+            var text = KeyShortcut.Format(mods, (int)e.KeyCode);
+            KeyShortcut.Mods m; int k;
+            if (KeyShortcut.TryParse(text, out m, out k)) { _shortcut.Text = text; _shortcut.SelectAll(); }
         }
 
         public const string TyphoonGuideUrl = "https://github.com/9Peera/BrailleTranslation/blob/main/docs/typhoon-ocr.md";

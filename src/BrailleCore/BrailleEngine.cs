@@ -52,16 +52,95 @@ public sealed class BrailleEngine
 
     public TranslationResult Translate(string text, RuleSet? rules = null, IReadOnlyList<ParagraphStyle>? styles = null)
     {
-        var (plain, stripMap, markupStyles) = StripMarkup(text, Profile.MarkdownHeadings);
+        var (unmarked, markMap, marks) = ExtractPrintPages(text);
+        var (plain, stripMap0, markupStyles) = StripMarkup(unmarked, Profile.MarkdownHeadings);
+        var stripMap = stripMap0.Select(i => i >= 0 && i < markMap.Length ? markMap[i] : i).ToArray();
         var norm = ThaiNormalizer.Normalize(plain);
         var forced = rules?.ForcedWords() ?? Array.Empty<ForcedWord>();
         var segments = _segmenter.Segment(norm.Text, norm.HintBreaks, forced);
         var tokens = new BrailleTranslator(TableList).Translate(segments, Profile.SpaceBetweenThaiWords);
         var finalStyles = styles ?? markupStyles;
-        var doc = new LineFormatter(Profile).Format(tokens, finalStyles, PageNumberCells);
+        // Marker positions: unmarked text → stripped text → normalized text.
+        var printMarks = new List<PrintPageMark>();
+        foreach (var (pos, label) in marks)
+        {
+            int k = Array.FindIndex(stripMap0, i => i >= pos); if (k < 0) k = plain.Length;
+            int n = Array.FindIndex(norm.SourceIndex, i => i >= k); if (n < 0) n = norm.Text.Length;
+            printMarks.Add(new PrintPageMark(n, label));
+        }
+        var doc = Layout(tokens, finalStyles, printMarks);
         var applied = segments.Where(s => s.RuleId is not null).Select(s => s.RuleId!.Value).ToList();
         var map = norm.SourceIndex.Select(i => i >= 0 && i < stripMap.Length ? stripMap[i] : i).ToArray();
         return new TranslationResult(norm, segments, tokens, doc, applied, finalStyles, map);
+    }
+
+    /// <summary>Formats inside the margins, then places the result on the full page.</summary>
+    private BrailleDocument Layout(IReadOnlyList<BrailleToken> tokens, IReadOnlyList<ParagraphStyle> styles, IReadOnlyList<PrintPageMark> marks)
+    {
+        var p = Profile;
+        int cells = p.CellsPerLine - p.MarginLeft - p.MarginRight, lines = p.LinesPerPage - p.MarginTop - p.MarginBottom;
+        if (p.MarginLeft < 0 || p.MarginRight < 0 || p.MarginTop < 0 || p.MarginBottom < 0)
+            throw new ArgumentException("ระยะขอบต้องไม่ติดลบ");
+        bool margins = p.MarginLeft + p.MarginRight + p.MarginTop + p.MarginBottom > 0;
+        if (margins && cells < 8) throw new ArgumentException($"ระยะขอบซ้ายและขวารวมกันมากเกินไป: เหลือ {cells} ตัวอักษรต่อบรรทัด (ต้องมีอย่างน้อย 8)");
+        if (margins && lines < 3) throw new ArgumentException($"ระยะขอบบนและล่างรวมกันมากเกินไป: เหลือ {lines} บรรทัดต่อหน้า (ต้องมีอย่างน้อย 3)");
+        var inner = p with { CellsPerLine = cells, LinesPerPage = lines };
+        var d = new LineFormatter(inner).Format(tokens, styles, PageNumberCells, marks, PrintNumberCells);
+        if (p.MarginLeft == 0 && p.MarginRight == 0 && p.MarginTop == 0 && p.MarginBottom == 0) return d;
+        var full = new BrailleDocument { CellsPerLine = p.CellsPerLine, LinesPerPage = p.LinesPerPage, LongWordSplits = d.LongWordSplits, HardSplits = d.HardSplits };
+        foreach (var page in d.Pages)
+        {
+            var np = new BraillePage { Number = page.Number };
+            for (int i = 0; i < p.MarginTop; i++) np.Lines.Add(new BrailleLine { Fixed = true });
+            foreach (var l in page.Lines)
+            {
+                if (p.MarginLeft > 0 && l.Length > 0)
+                {
+                    l.Cells.Insert(0, new string(BrailleCells.Blank, p.MarginLeft));
+                    var spans = l.Spans.Select(s => s with { CellStart = s.CellStart + p.MarginLeft }).ToList();
+                    l.Spans.Clear(); l.Spans.AddRange(spans);
+                }
+                np.Lines.Add(l);
+            }
+            full.Pages.Add(np);
+        }
+        return full;
+    }
+
+    private readonly Dictionary<string, string> _printNumbers = new();
+
+    /// <summary>A print page number in braille (the label of a [[หน้า n]] marker, through the active table).</summary>
+    public string PrintNumberCells(string label)
+    {
+        if (!_printNumbers.TryGetValue(label, out var c))
+            _printNumbers[label] = c = Louis.Translate(TableList, label).Cells;
+        return c;
+    }
+
+    /// <summary>
+    /// A print page reference marker: [[หน้า 12]] (also [[หน้าตาดี 12]], [[p 12]], [[page 12]]). The label is
+    /// what follows, up to 12 characters without spaces (12, 12a, xii, ๑๒).
+    /// </summary>
+    public static readonly System.Text.RegularExpressions.Regex PrintPageMarker = new(
+        @"\[\[\s*(?:หน้าตาดี|หน้าอ้างอิงตาดี|หน้า|page|p)\s*([^\]\s]{1,12})\s*\]\]",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>Removes print page markers. Returns the text, a map from each kept character to its original index,
+    /// and each marker's position in the returned text with its label.</summary>
+    public static (string Text, int[] Map, List<(int Pos, string Label)> Marks) ExtractPrintPages(string text)
+    {
+        var marks = new List<(int, string)>();
+        var sb = new System.Text.StringBuilder(text.Length);
+        var map = new List<int>(text.Length);
+        int last = 0;
+        foreach (System.Text.RegularExpressions.Match m in PrintPageMarker.Matches(text))
+        {
+            for (int k = last; k < m.Index; k++) { sb.Append(text[k]); map.Add(k); }
+            marks.Add((sb.Length, m.Groups[1].Value));
+            last = m.Index + m.Length;
+        }
+        for (int k = last; k < text.Length; k++) { sb.Append(text[k]); map.Add(k); }
+        return (sb.ToString(), map.ToArray(), marks);
     }
 
     private readonly Dictionary<int, string> _pageNumbers = new();

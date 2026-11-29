@@ -98,7 +98,9 @@ namespace ThaiBraille.WordAddin.UI
             var lines = new List<string>();
             for (int p = 0; p < Result.Pages.Count; p++)
             {
-                lines.Add("── หน้า " + Result.Pages[p].Number + " ──"); _rows.Add(null);
+                // Pages are separated by an empty line only: a printed "── หน้า n ──" header has no braille form and
+                // shows as junk cells on a braille display. The position box below says which page the caret is on.
+                if (p > 0) { lines.Add(""); _rows.Add(null); }
                 for (int l = 0; l < Result.Pages[p].Lines.Count; l++) { lines.Add(Result.Pages[p].Lines[l].Cells); _rows.Add(new[] { p, l }); }
             }
             _braille.Lines = lines.ToArray();

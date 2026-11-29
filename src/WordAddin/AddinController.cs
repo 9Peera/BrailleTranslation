@@ -72,6 +72,23 @@ namespace ThaiBraille.WordAddin
             try { doc.Activate(); } catch { }
         }
 
+        /// <summary>Inserts [[หน้า n]] at the cursor; n = the page after the last marker above the cursor.</summary>
+        public void InsertPrintPage()
+        {
+            dynamic doc;
+            try { doc = _app.ActiveDocument; } catch { throw new InvalidOperationException("ยังไม่มีเอกสารที่เปิดอยู่"); }
+            dynamic sel = _app.Selection;
+            int at = (int)sel.Start;
+            string before = "";
+            try { before = (string)doc.Range(0, at).Text ?? ""; } catch { }
+            var marker = UI.PrintPageForm.Ask(Owner(), KeyShortcut.NextPrintPage(before, before.Length));
+            if (marker == null) return;
+            dynamic r = doc.Range(at, at);
+            r.InsertAfter(marker);
+            sel.SetRange((int)r.End, (int)r.End);
+            Status("แทรก " + marker + " แล้ว");
+        }
+
         public void CorrectSelectedWord()
         {
             dynamic doc;

@@ -224,7 +224,7 @@ SAMPLE = {
 @test
 def preview_model_text_and_mapping():
 	m = logic.PreviewModel(SAMPLE)
-	assert m.text.split("\n") == ["⠀⠀⠛⠥", "⠁⠃⠀⠉", "--- หน้า 2 ---", "⠉"]
+	assert m.text.split("\n") == ["⠀⠀⠛⠥", "⠁⠃⠀⠉", "", "⠉"]
 	assert m.source_at(0, 2) == 0 and m.source_at(0, 3) == 0
 	assert m.source_at(0, 0) == 0, "indent maps to the first word"
 	assert m.source_at(1, 2) == 7, "blank maps to the next word"
@@ -317,7 +317,7 @@ def dialogs_and_settings_import():
 	settings = importlib.import_module("thaiBrailleStudio.settings")
 	assert dialogs.VK_TO_KEY[0x46] == "f" and dialogs.VK_TO_KEY[0xBA] == ";"
 	assert dialogs.CorrectionDialog.SCOPES == ("Once", "User", "Organization")
-	assert settings.PAGE_NUMBERS == ("None", "BottomRight", "TopRight")
+	assert settings.PAGE_NUMBERS == ("None", "BottomRight", "TopRight", "TopLeft")
 
 
 # ---------------------------------------------------------------- full flow with a real service
@@ -370,11 +370,13 @@ def plugin_flow_against_real_service():
 		assert shown, "no preview; spoken=%s" % spoken[-3:]
 		doc, result = shown[-1]
 		model = logic.PreviewModel(result)
-		assert all(len(line) <= 14 for line in model.text.split("\n"))
+		assert all(len(line) <= 2 + 14 for line in model.text.split("\n")), "14 characters of text after the 2-cell left margin"
 		assert [r["text"] for r in result["review"]] == ["ถูก", "วาง"]
 
 		# Go to source: caret on the second braille line, first cell -> "นักเรียน" in paragraph 2
-		offset = model.source_at(1, 0)
+		# The second text line (after the top margin and the page number at the top right, the defaults)
+		text_rows = [i for i, r in enumerate(model.rows) if r and r["spans"]]
+		offset = model.source_at(text_rows[1], 0)
 		assert offset == text.index("นักเรียน"), offset
 		assert doc.move_caret(offset)
 		assert focus["obj"].moves[-1] == text.index("นักเรียน"), focus["obj"].moves
@@ -420,7 +422,8 @@ def plugin_flow_against_real_service():
 		assert shown, "no preview after import; spoken=%s" % spoken[-3:]
 		doc3, r3 = shown[-1]
 		assert doc3.text.startswith("# อักษรเบรลล์ไทย") and doc3.start is None
-		assert r3["pages"][0]["lines"][0]["cells"].startswith("⠀"), "heading centred"
+		heading = next(ln for ln in r3["pages"][0]["lines"] if ln["spans"])
+		assert heading["cells"].startswith("⠀⠀⠀"), "heading centred (after the 2-cell left margin): %r" % [ln["cells"] for ln in r3["pages"][0]["lines"]][:4]
 
 		# NVDA+Alt+O with a BRF file: read back as print in a browseable window
 		brf = p.client().translate("อักษรเบรลล์ไทย\nนักเรียนอ่านหนังสือ", outputs=["brf"], width=30)["brf"]

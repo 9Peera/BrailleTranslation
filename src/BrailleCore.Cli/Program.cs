@@ -38,9 +38,11 @@ static class Cli
                         แปลกลับอักษรเบรลล์เป็นข้อความไทย (เกรด 0/1/2; หัวเรื่อง, ย่อหน้า, ตัดเลขหน้า)
           tbs repair (-t "ข้อความ" | -f file) [--ocr]   ซ่อมช่องว่างและตัวอักษรลอยภาษาไทย (--ocr: ช่องว่างเดี่ยวไม่แน่นอน)
           tbs translate (-t "ข้อความ" | -f ไฟล์ใดก็ได้ที่ import ได้) [-o out.brf|.pef|.txt] [ตัวเลือก OCR เหมือน import]
-                        [--table th-g0.utb|th-g1.utb|th-g2.ctb] [--width 40] [--lines 25] [--paper a4]
+                        [--table th-g0.utb|th-g1.utb|th-g2.ctb] [--width 40] [--lines 25] [--paper a4|a3|a4-booklet|…]
                         [--space-words] [--indent 2] [--review-marks] [--rules-db db] [--doc-rules rules.json]
-                        [--page-numbers none|bottom|top] [--markdown]   (ไฟล์ .md เปิด --markdown ให้อัตโนมัติ)
+                        [--page-numbers none|bottom|top|topleft] [--markdown]   (ไฟล์ .md เปิด --markdown ให้อัตโนมัติ)
+                        [--print-pages corner|line|both|none]   หน้าอ้างอิงตาดีจากเครื่องหมาย [[หน้า 12]] ในข้อความ
+                        [--margin-top n] [--margin-bottom n] [--margin-left n] [--margin-right n]   ระยะขอบ (บรรทัด/ตัวอักษร)
           tbs rules add --word คำ (--dots 1245-136 | --cells ⠛⠥ | --text "ถูก|วาง")
                         [--table th-g2.ctb|*] [--scope user|organization|document] [--note ...] [--db path]
           tbs rules list|export <file>|import <file>|disable <id>|history <id>|check [--db path] [--table ...]
@@ -217,15 +219,39 @@ static class Cli
                 "none" => PageNumberPosition.None,
                 "bottom" => PageNumberPosition.BottomRight,
                 "top" => PageNumberPosition.TopRight,
-                var x => throw new ArgumentException($"--page-numbers {x}: use none, bottom or top"),
+                "topleft" or "top-left" or "left" => PageNumberPosition.TopLeft,
+                var x => throw new ArgumentException($"--page-numbers {x}: use none, bottom, top or topleft"),
             },
+            PrintPages = (o.Get("--print-pages") ?? "corner").ToLowerInvariant() switch
+            {
+                "none" => PrintPagePosition.None,
+                "line" => PrintPagePosition.Line,
+                "corner" => PrintPagePosition.TopCorner,
+                "both" => PrintPagePosition.Both,
+                var x => throw new ArgumentException($"--print-pages {x}: use none, line, corner or both"),
+            },
+            MarginTop = o.Int("--margin-top", 0), MarginBottom = o.Int("--margin-bottom", 0),
+            MarginLeft = o.Int("--margin-left", 0), MarginRight = o.Int("--margin-right", 0),
         };
         if (o.Get("--paper") is string paper)
         {
-            if (!BrailleProfile.Papers.TryGetValue(paper, out var size)) throw new ArgumentException($"Unknown paper '{paper}'. Use: {string.Join(", ", BrailleProfile.Papers.Keys)}");
-            var (c, l) = BrailleProfile.FitPaper(size.W, size.H);
-            p = p with { CellsPerLine = o.Has("--width") ? p.CellsPerLine : c, LinesPerPage = o.Has("--lines") ? p.LinesPerPage : l };
+            if (!BrailleProfile.Papers.TryGetValue(paper, out var pt)) throw new ArgumentException($"Unknown paper '{paper}'. Use: {string.Join(", ", BrailleProfile.Papers.Keys)}");
+            p = p with
+            {
+                MarginTop = o.Int("--margin-top", pt.Top), MarginBottom = o.Int("--margin-bottom", pt.Bottom),
+                MarginLeft = o.Int("--margin-left", pt.Left), MarginRight = o.Int("--margin-right", pt.Right),
+            };
+            p = p with
+            {
+                CellsPerLine = o.Has("--width") ? p.CellsPerLine + p.MarginLeft + p.MarginRight : pt.Cells,
+                LinesPerPage = o.Has("--lines") ? p.LinesPerPage + p.MarginTop + p.MarginBottom : pt.Lines,
+            };
         }
+        else p = p with   // --width / --lines are characters and lines of text; margins go around them
+        {
+            CellsPerLine = p.CellsPerLine + p.MarginLeft + p.MarginRight,
+            LinesPerPage = p.LinesPerPage + p.MarginTop + p.MarginBottom,
+        };
         return p;
     }
 

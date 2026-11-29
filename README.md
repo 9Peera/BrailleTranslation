@@ -128,3 +128,5 @@ scripts/                  fetch-liblouis.ps1, build.ps1, build.sh, collect_table
 ผู้พัฒนา: Peera Pilarit
 
 > **ตั้งค่า Typhoon OCR ด้วย API key:** ดู [วิธีเชื่อมต่อ Typhoon OCR](docs/typhoon-ocr.md) — ขั้นตอนละเอียด ตั้งแต่ขอ key จนทดสอบการเชื่อมต่อ
+
+> **กระดาษ ระยะขอบ เลขหน้า และหน้าอ้างอิงตาดี:** ดู [หน้ากระดาษและหน้าอ้างอิงตาดี](docs/layout.md)

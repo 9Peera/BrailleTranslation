@@ -48,6 +48,14 @@ namespace ThaiBraille.Studio
                 case "settings": host.ShowSettings(owner); return 0;
                 case "about": host.ShowAbout(owner, "Thai Braille Studio"); return 0;
                 case "selftest": Write(o.Result, SelfTest(host)); return 0;
+                case "printpage":
+                {
+                    // Notepad++: --input holds the text before the cursor; the result is "insert [[หน้า n]]".
+                    var before = o.Input != null && File.Exists(o.Input) ? File.ReadAllText(o.Input) : "";
+                    var marker = ThaiBraille.WordAddin.UI.PrintPageForm.Ask(owner, ThaiBraille.WordAddin.Logic.KeyShortcut.NextPrintPage(before, before.Length));
+                    if (marker != null) Write(o.Result, "insert " + marker);
+                    return 0;
+                }
             }
 
             if (o.Input == null)
@@ -157,7 +165,7 @@ namespace ThaiBraille.Studio
             var res = host.Translate(snap);
             if (res.PageCount < 1 || string.IsNullOrEmpty(res.Brf)) throw new Exception("translate");
             sb.AppendLine("ok  translate " + res.PageCount + " page(s)");
-            var job = Embossers.Job(Embossers.Find("index-everest-d-v5"), res.Brf, 30, 27, true, 2);
+            var job = Embossers.Job(Embossers.Find("index-everest-d-v5"), res.Brf, host.Settings.EffectiveCells, host.Settings.EffectiveLines, true, 2);
             if (job.Sends != 1 || job.Data[0] != 0x1b) throw new Exception("index job");
             sb.AppendLine("ok  Index V5 job " + job.Data.Length + " bytes");
             if (!BrailleHost.BuildInkRtf(snap, res, host.Settings).StartsWith("{\\rtf1")) throw new Exception("rtf");

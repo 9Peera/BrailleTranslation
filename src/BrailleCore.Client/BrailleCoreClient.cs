@@ -29,14 +29,17 @@ namespace ThaiBraille.Client
         public bool SpaceWords;
         public bool ReviewMarks;
         public bool Markdown;
-        public string PageNumbers = "None"; // None, BottomRight, TopRight
+        public string PageNumbers = "None"; // None, BottomRight, TopRight, TopLeft
+        public string PrintPages = "TopCorner";  // print page references: None, Line, TopCorner, Both
+        public int MarginTop, MarginBottom, MarginLeft, MarginRight;   // lines / cells
 
         internal Dictionary<string, object> ToJson()
         {
             var d = new Dictionary<string, object>
             {
                 { "table", Table }, { "spaceWords", SpaceWords }, { "reviewMarks", ReviewMarks },
-                { "markdown", Markdown }, { "pageNumbers", PageNumbers },
+                { "markdown", Markdown }, { "pageNumbers", PageNumbers }, { "printPages", PrintPages ?? "TopCorner" },
+                { "marginTop", MarginTop }, { "marginBottom", MarginBottom }, { "marginLeft", MarginLeft }, { "marginRight", MarginRight },
             };
             if (Width.HasValue) d["width"] = Width.Value;
             if (Lines.HasValue) d["lines"] = Lines.Value;
@@ -59,6 +62,8 @@ namespace ThaiBraille.Client
         public string Cells;
         public List<CellSpan> Spans = new List<CellSpan>();
         public bool IsPageNumber;
+        public bool IsPrintPageChange;   // line of dots 3-6 with a print page number
+        public string PrintPage;         // print page this line is on (null before the first marker)
 
         /// <summary>Source offset (in the text that was sent) for a routing-key press, or -1.</summary>
         public int SourceAt(int cell)
@@ -217,7 +222,9 @@ namespace ThaiBraille.Client
                 var page = new BraillePage { Number = Int(pg["number"]) };
                 foreach (Dictionary<string, object> ln in (List<object>)pg["lines"])
                 {
-                    var line = new BrailleLine { Cells = (string)ln["cells"], IsPageNumber = ln.ContainsKey("pageNumber") && ln["pageNumber"] is bool && (bool)ln["pageNumber"] };
+                    var line = new BrailleLine { Cells = (string)ln["cells"], IsPageNumber = ln.ContainsKey("pageNumber") && ln["pageNumber"] is bool && (bool)ln["pageNumber"],
+                        IsPrintPageChange = ln.ContainsKey("printPageChange") && ln["printPageChange"] is bool && (bool)ln["printPageChange"],
+                        PrintPage = ln.ContainsKey("printPage") ? ln["printPage"] as string : null };
                     foreach (Dictionary<string, object> sp in (List<object>)ln["spans"])
                         line.Spans.Add(new CellSpan
                         {

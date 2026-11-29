@@ -1,6 +1,42 @@
 namespace ThaiBraille.Core.Formatting;
 
-public enum PageNumberPosition { None, BottomRight, TopRight }
+public enum PageNumberPosition { None, BottomRight, TopRight, TopLeft }
+
+/// <summary>
+/// Where print page references (หน้าอ้างอิงตาดี, from [[หน้า n]] markers) appear:
+/// Line = a line of dots 3-6 ending with the print page number where the print page begins;
+/// TopCorner = the print page on which each braille page begins, in the top line (at the right, or at the left
+/// when the braille page number is already at the top right); Both = the two together (the line is left out when
+/// the print page begins at the top of a braille page, since the corner already shows it).
+/// </summary>
+public enum PrintPagePosition { None, Line, TopCorner, Both }
+
+/// <summary>A paper type: page size (mm), cells × lines that fit, default margins (lines top/bottom, cells left/right).</summary>
+public sealed record PaperType(string Id, double W, double H, int Cells, int Lines, bool Booklet = false)
+{
+    public bool Landscape => W > H;
+    /// <summary>Default margins: a text area centred with about half an inch (12.7 mm) on every side — 10 mm on the
+    /// small pages of a booklet, with one cell more on the binding side.</summary>
+    public (int Top, int Bottom, int Left, int Right) Margins => NiceMargins(W, H, Cells, Lines, Booklet);
+    public int Top => Margins.Top;
+    public int Bottom => Margins.Bottom;
+    public int Left => Margins.Left;
+    public int Right => Margins.Right;
+    public int TextCells => Cells - Left - Right;
+    public int TextLines => Lines - Top - Bottom;
+
+    public static (int Top, int Bottom, int Left, int Right) NiceMargins(double w, double h, int cells, int lines, bool booklet)
+    {
+        double side = booklet ? 10 : 12.7;
+        int tc = Math.Max(1, Math.Min(cells, (int)Math.Floor((w - 2 * side) / 6.2) - (booklet ? 1 : 0)));
+        int tl = Math.Max(1, Math.Min(lines, (int)Math.Floor((h - 2 * side) / 10.0)));
+        int ex = cells - tc, ey = lines - tl;
+        int left = (ex + 1) / 2, right = ex - left;
+        if (booklet && right > 0) { left++; right--; }
+        int top = (ey + 1) / 2;
+        return (top, ey - top, left, right);
+    }
+}
 
 /// <summary>Paragraph style. Headings are centred with a blank line before them (convention to be confirmed).</summary>
 public enum ParagraphStyle { Body, Heading1, Heading2, Heading3 }
@@ -26,6 +62,16 @@ public sealed record BrailleProfile
 
     /// <summary>Braille page number, right-aligned on its own line (reserves one line per page).</summary>
     public PageNumberPosition PageNumbers { get; init; } = PageNumberPosition.None;
+    /// <summary>Print page references from [[หน้า n]] markers in the text.</summary>
+    public PrintPagePosition PrintPages { get; init; } = PrintPagePosition.TopCorner;
+
+    /// <summary>Margins inside <see cref="CellsPerLine"/> × <see cref="LinesPerPage"/>: blank lines at the top,
+    /// lines kept free at the bottom, blank cells at the start of each line, cells kept free at the end.</summary>
+    public int MarginTop { get; init; }
+    public int MarginBottom { get; init; }
+    public int MarginLeft { get; init; }
+    public int MarginRight { get; init; }
+
     /// <summary>Treat lines starting with # / ## / ### as headings (Markdown, Notepad++).</summary>
     public bool MarkdownHeadings { get; init; }
 
@@ -36,12 +82,26 @@ public sealed record BrailleProfile
         double cellPitchMm = 6.2, double linePitchMm = 10.0) =>
         ((int)Math.Floor((widthMm - 2 * marginMm) / cellPitchMm), (int)Math.Floor((heightMm - 2 * marginMm) / linePitchMm));
 
-    public static readonly IReadOnlyDictionary<string, (double W, double H)> Papers = new Dictionary<string, (double, double)>
+    /// <summary>
+    /// Paper types: page size in mm (for a booklet, one page = half of the landscape sheet, folded), how many cells
+    /// and lines fit (6.2 mm cells, 10 mm lines), and margins that centre a well-proportioned text area.
+    /// The same table is in WordAddin/Logic/Embossers.cs (FilePapers) and the NVDA add-on (logic.PAPERS); a test keeps them equal.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, PaperType> Papers = new[]
     {
-        ["braille-11x11.5"] = (279.4, 292.1),
-        ["a4"] = (210, 297),
-        ["a4-landscape"] = (297, 210),
-        ["letter"] = (215.9, 279.4),
-        ["tractor-11x8.5"] = (279.4, 215.9),
-    };
+        new PaperType("a4", 210, 297, 32, 28),
+        new PaperType("a4-landscape", 297, 210, 46, 19),
+        new PaperType("a3", 297, 420, 46, 41),
+        new PaperType("a3-landscape", 420, 297, 66, 28),
+        new PaperType("letter", 215.9, 279.4, 33, 26),
+        new PaperType("letter-landscape", 279.4, 215.9, 43, 20),
+        new PaperType("braille-11x11.5", 279.4, 292.1, 43, 27),
+        new PaperType("braille-11.5x11", 292.1, 279.4, 45, 26),
+        new PaperType("tractor-11x8.5", 279.4, 215.9, 43, 20),
+        new PaperType("a4-booklet", 148.5, 210, 23, 19, Booklet: true),
+        new PaperType("a3-booklet", 210, 297, 33, 29, Booklet: true),
+        new PaperType("letter-booklet", 139.7, 215.9, 21, 19, Booklet: true),
+        new PaperType("tabloid-booklet", 215.9, 279.4, 33, 26, Booklet: true),
+        new PaperType("braille-booklet", 146, 279.4, 22, 26, Booklet: true),
+    }.ToDictionary(p => p.Id);
 }

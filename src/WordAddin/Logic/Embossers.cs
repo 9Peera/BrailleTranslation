@@ -13,17 +13,45 @@ namespace ThaiBraille.WordAddin.Logic
     public sealed class EmbosserPaper
     {
         public string Id, Name;
-        public double WidthMm, HeightMm;
-        public int Cells, Lines;
-        public EmbosserPaper(string id, string name, double w, double h, int cells, int lines)
-        { Id = id; Name = name; WidthMm = w; HeightMm = h; Cells = cells; Lines = lines; }
-        public override string ToString() { return string.Format("{0} — {1} ช่อง × {2} บรรทัด", Name, Cells, Lines); }
+        public double WidthMm, HeightMm;          // one page (for a booklet: half of the landscape sheet)
+        public int Cells, Lines;                  // cells × lines that fit on the page
+        public int Top, Bottom, Left, Right;      // default margins (lines / cells) for a well-centred text area
+        public bool Booklet;                      // landscape sheet folded in half (saddle stitch)
+        public EmbosserPaper(string id, string name, double w, double h, int cells, int lines, bool booklet = false)
+        {
+            Id = id; Name = name; WidthMm = w; HeightMm = h; Cells = cells; Lines = lines; Booklet = booklet;
+            NiceMargins(w, h, cells, lines, booklet, out Top, out Bottom, out Left, out Right);
+        }
+
+        /// <summary>Default margins: the text area centred with about half an inch (12.7 mm) on every side — 10 mm on
+        /// the small pages of a booklet, with one cell more on the binding side. Same rule as BrailleCore's PaperType.</summary>
+        public static void NiceMargins(double w, double h, int cells, int lines, bool booklet, out int top, out int bottom, out int left, out int right)
+        {
+            double side = booklet ? 10 : 12.7;
+            int tc = Math.Max(1, Math.Min(cells, (int)Math.Floor((w - 2 * side) / 6.2) - (booklet ? 1 : 0)));
+            int tl = Math.Max(1, Math.Min(lines, (int)Math.Floor((h - 2 * side) / 10.0)));
+            int ex = cells - tc, ey = lines - tl;
+            left = (ex + 1) / 2; right = ex - left;
+            if (booklet && right > 0) { left++; right--; }
+            top = (ey + 1) / 2; bottom = ey - top;
+        }
+        public bool Landscape { get { return WidthMm > HeightMm; } }
+        public int TextCells { get { return Cells - Left - Right; } }
+        public int TextLines { get { return Lines - Top - Bottom; } }
+
+        /// <summary>"A4 (210 × 297 มม.) — แนวตั้ง — 30 ตัวอักษร × 27 บรรทัด"</summary>
+        public override string ToString()
+        {
+            var orientation = Booklet ? "บุ๊กเล็ต (แผ่นแนวนอน พับครึ่ง)" : Landscape ? "แนวนอน" : "แนวตั้ง";
+            return string.Format("{0} — {1} — {2} ตัวอักษร × {3} บรรทัด", Name, orientation, TextCells, TextLines);
+        }
     }
 
     public sealed class EmbosserModel
     {
         public string Id, Name;
         /// <summary>5 / 4 / 3: layout sent with ESC D; 2 and 0: set on the embosser's panel, BRF only.</summary>
+        public bool Booklet { get { return Papers.Any(p => p.Booklet); } }
         public int Generation;
         public int MaxCells, MaxLines;
         public bool Duplex;
@@ -48,18 +76,25 @@ namespace ThaiBraille.WordAddin.Logic
         private static readonly EmbosserPaper[] Sheet =
         {
             new EmbosserPaper("a4", "A4 (210 × 297 มม.)", 210, 297, 30, 27),
-            new EmbosserPaper("a4-landscape", "A4 แนวนอน", 297, 210, 40, 18),
+            new EmbosserPaper("a4-landscape", "A4 (297 × 210 มม.)", 297, 210, 40, 18),
             new EmbosserPaper("letter", "Letter 8.5 × 11 นิ้ว", 8.5 * In, 11 * In, 32, 25),
-            new EmbosserPaper("11.5x11", "แผ่น 11.5 × 11 นิ้ว", 11.5 * In, 11 * In, 40, 25),
+            new EmbosserPaper("11.5x11", "กระดาษแผ่น 11.5 × 11 นิ้ว", 11.5 * In, 11 * In, 40, 25),
             new EmbosserPaper("a3", "A3 (297 × 420 มม.)", 297, 420, 40, 40),
             new EmbosserPaper("a5", "A5 (148 × 210 มม.)", 148, 210, 21, 18),
+            new EmbosserPaper("a4-booklet", "A4 พับครึ่ง (หน้าละ 148 × 210 มม.)", 148.5, 210, 21, 18, booklet: true),
+            new EmbosserPaper("a3-booklet", "A3 พับครึ่ง (หน้าละ 210 × 297 มม.)", 210, 297, 28, 27, booklet: true),
+            new EmbosserPaper("tabloid-booklet", "11 × 17 นิ้ว พับครึ่ง (หน้าละ 8.5 × 11 นิ้ว)", 8.5 * In, 11 * In, 29, 25, booklet: true),
+            new EmbosserPaper("letter-booklet", "Letter พับครึ่ง (หน้าละ 5.5 × 8.5 นิ้ว)", 5.5 * In, 8.5 * In, 19, 18, booklet: true),
         };
 
         private static readonly EmbosserPaper[] Box =
         {
-            new EmbosserPaper("11.5x11", "แผ่น 11.5 × 11 นิ้ว", 11.5 * In, 11 * In, 40, 25),
-            new EmbosserPaper("a4-landscape", "A4 แนวนอน (297 × 210 มม.)", 297, 210, 40, 18),
+            new EmbosserPaper("11.5x11", "กระดาษแผ่น 11.5 × 11 นิ้ว", 11.5 * In, 11 * In, 40, 25),
+            new EmbosserPaper("a4-landscape", "A4 (297 × 210 มม.)", 297, 210, 40, 18),
             new EmbosserPaper("a3", "A3 (297 × 420 มม.)", 297, 420, 47, 40),
+            new EmbosserPaper("a3-booklet", "A3 พับครึ่ง (หน้าละ 210 × 297 มม.)", 210, 297, 28, 27, booklet: true),
+            new EmbosserPaper("tabloid-booklet", "11 × 17 นิ้ว พับครึ่ง (หน้าละ 8.5 × 11 นิ้ว)", 8.5 * In, 11 * In, 29, 25, booklet: true),
+            new EmbosserPaper("a4-booklet", "A4 พับครึ่ง (หน้าละ 148 × 210 มม.)", 148.5, 210, 21, 18, booklet: true),
         };
 
         private static readonly EmbosserPaper[] FourByFour =
@@ -68,7 +103,27 @@ namespace ThaiBraille.WordAddin.Logic
             new EmbosserPaper("letter", "Letter 8.5 × 11 นิ้ว", 8.5 * In, 11 * In, 32, 25),
         };
 
-        private static readonly EmbosserPaper[] Generic = Tractor.Concat(Sheet.Where(p => p.Id != "a4")).ToArray();
+        /// <summary>
+        /// Paper types for a braille file (BRF/PEF), the same table as BrailleProfile.Papers in the translator:
+        /// cells × lines that fit (6.2 mm cells, 10 mm lines) and margins that centre the text. Ids are AddinSettings.Papers.
+        /// </summary>
+        public static readonly EmbosserPaper[] FilePapers =
+        {
+            new EmbosserPaper("a4", "A4 (210 × 297 มม.)", 210, 297, 32, 28),
+            new EmbosserPaper("a4-landscape", "A4 (297 × 210 มม.)", 297, 210, 46, 19),
+            new EmbosserPaper("a3", "A3 (297 × 420 มม.)", 297, 420, 46, 41),
+            new EmbosserPaper("a3-landscape", "A3 (420 × 297 มม.)", 420, 297, 66, 28),
+            new EmbosserPaper("letter", "Letter (8.5 × 11 นิ้ว)", 8.5 * In, 11 * In, 33, 26),
+            new EmbosserPaper("letter-landscape", "Letter (11 × 8.5 นิ้ว)", 11 * In, 8.5 * In, 43, 20),
+            new EmbosserPaper("braille-11x11.5", "กระดาษอักษรเบรลล์ 11 × 11.5 นิ้ว", 11 * In, 11.5 * In, 43, 27),
+            new EmbosserPaper("braille-11.5x11", "กระดาษอักษรเบรลล์ 11.5 × 11 นิ้ว", 11.5 * In, 11 * In, 45, 26),
+            new EmbosserPaper("tractor-11x8.5", "กระดาษต่อเนื่อง 11 × 8.5 นิ้ว", 11 * In, 8.5 * In, 43, 20),
+            new EmbosserPaper("a4-booklet", "A4 (แผ่น 297 × 210 มม. หน้าละ 148 × 210 มม.)", 148.5, 210, 23, 19, true),
+            new EmbosserPaper("a3-booklet", "A3 (แผ่น 420 × 297 มม. หน้าละ 210 × 297 มม.)", 210, 297, 33, 29, true),
+            new EmbosserPaper("letter-booklet", "Letter (แผ่น 11 × 8.5 นิ้ว หน้าละ 5.5 × 8.5 นิ้ว)", 5.5 * In, 8.5 * In, 21, 19, true),
+            new EmbosserPaper("tabloid-booklet", "11 × 17 นิ้ว (หน้าละ 8.5 × 11 นิ้ว)", 8.5 * In, 11 * In, 33, 26, true),
+            new EmbosserPaper("braille-booklet", "กระดาษอักษรเบรลล์ (แผ่น 11.5 × 11 นิ้ว หน้าละ 5.75 × 11 นิ้ว)", 146, 11 * In, 22, 26, true),
+        };
 
         private static EmbosserModel M(string id, string name, int gen, int maxCells, int maxLines, bool duplex, EmbosserPaper[] papers)
         {
@@ -77,7 +132,7 @@ namespace ThaiBraille.WordAddin.Logic
 
         public static readonly EmbosserModel[] All =
         {
-            M("generic", "เครื่องอื่น / ส่ง BRF อย่างเดียว (ตั้งหน้าที่เครื่อง)", 0, 200, 200, false, Generic),
+            M("generic", "ส่งออกเป็นไฟล์อักษรเบรลล์", 0, 200, 200, false, FilePapers),
             M("index-basic-d-v5", "Index Basic-D V5", 5, 49, 41, true, Tractor),
             M("index-everest-d-v5", "Index Everest-D V5", 5, 48, 41, true, Sheet),
             M("index-braillebox-v5", "Index BrailleBox V5", 5, 48, 41, true, Box),
@@ -113,18 +168,21 @@ namespace ThaiBraille.WordAddin.Logic
         /// page numbers (the translator adds its own), characters per line, lines per page, margins 0.
         /// V3: same without CH/LP (V3 takes the line length from paper and margins set on the embosser).
         /// </summary>
-        public static string LayoutCommand(EmbosserModel m, int cells, int lines, bool duplex, int copies)
+        /// Booklet paper: the print type (booklet / saddle stitch) is left to the embosser's panel setting, since Index
+        /// does not publish its ESC D code; a binding margin of one cell is sent (Index requires one for booklets).
+        public static string LayoutCommand(EmbosserModel m, int cells, int lines, bool duplex, int copies, bool booklet = false)
         {
             if (!m.SendsLayout) return "";
             var ci = CultureInfo.InvariantCulture;
             var sb = new StringBuilder();
             sb.Append('\u001b').Append('D');
-            sb.Append("BT0,TD0,LS50,DP").Append(duplex && m.Duplex ? '2' : '1');
+            sb.Append("BT0,TD0,LS50");
+            if (!booklet) sb.Append(",DP").Append(duplex && m.Duplex ? '2' : '1');
             if (copies > 1) sb.Append(",MC").Append(copies.ToString(ci));
             sb.Append(",PN0");
             if (m.Generation >= 4)
             {
-                sb.Append(",CH").Append(cells.ToString(ci)).Append(",LP").Append(lines.ToString(ci)).Append(",BI0,TM0");
+                sb.Append(",CH").Append(cells.ToString(ci)).Append(",LP").Append(lines.ToString(ci)).Append(booklet ? ",BI1,TM0" : ",BI0,TM0");
             }
             else
             {
@@ -135,12 +193,12 @@ namespace ThaiBraille.WordAddin.Logic
         }
 
         /// <summary>Bytes for one print job and how many times to send them (copies the embosser cannot count itself).</summary>
-        public static (byte[] Data, int Sends) Job(EmbosserModel m, string brf, int cells, int lines, bool duplex, int copies)
+        public static (byte[] Data, int Sends) Job(EmbosserModel m, string brf, int cells, int lines, bool duplex, int copies, bool booklet = false)
         {
             copies = Math.Max(1, copies);
             Check(m, brf, cells, lines);
             var sb = new StringBuilder();
-            sb.Append(LayoutCommand(m, cells, lines, duplex, copies));
+            sb.Append(LayoutCommand(m, cells, lines, duplex, copies, booklet));
             sb.Append(brf ?? "");
             if (m.SendsLayout) sb.Append('\u001a');   // end of document (Ctrl+Z), as Index V3–V5 expect
             var bytes = Encoding.ASCII.GetBytes(sb.ToString());
