@@ -165,7 +165,7 @@ namespace ThaiBraille.Studio
             var res = host.Translate(snap);
             if (res.PageCount < 1 || string.IsNullOrEmpty(res.Brf)) throw new Exception("translate");
             sb.AppendLine("ok  translate " + res.PageCount + " page(s)");
-            var job = Embossers.Job(Embossers.Find("index-everest-d-v5"), res.Brf, 30, 27, true, 2);
+            var job = Embossers.Job(Embossers.Find("index-everest-d-v5"), res.Brf, host.Settings.EffectiveCells, host.Settings.EffectiveLines, true, 2);
             if (job.Sends != 1 || job.Data[0] != 0x1b) throw new Exception("index job");
             sb.AppendLine("ok  Index V5 job " + job.Data.Length + " bytes");
             if (!BrailleHost.BuildInkRtf(snap, res, host.Settings).StartsWith("{\\rtf1")) throw new Exception("rtf");
