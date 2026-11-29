@@ -74,7 +74,7 @@ public static class BrailleReader
                 // page numbers: first or last line of the page, digits only at the right (a print page number may
                 // stand at the left of the same line)
                 bool edge = li == first || li == last;
-                if (edge && lead >= width / 2 - margin && Regex.IsMatch(body, "^" + Num + "$")) continue;
+                if (edge && Regex.IsMatch(body, "^" + Num + "$")) continue;   // alone: at the left or the right
                 if (edge && Regex.IsMatch(body, "^" + Num + "⠀{3,}" + Num + "$")) continue;
                 // print page change line: dots 3-6 across, then the print page number → [[หน้า n]]
                 var pp = Regex.Match(body, "^⠤{3,}⠀(.+)$");

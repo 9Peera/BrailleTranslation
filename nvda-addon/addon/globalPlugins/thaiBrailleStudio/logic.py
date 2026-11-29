@@ -15,25 +15,41 @@ TABLES = (
 	("th-g2.ctb", "ไทยเกรด 2 (อักษรย่อ)", "Thai grade 2 (contracted)"),
 )
 
+def nice_margins(w, h, cells, lines, booklet):
+	"""Default margins (top, bottom, left, right): the text area centred with about half an inch (12.7 mm) on
+	every side, 10 mm on booklet pages with one cell more on the binding side. Same rule as the translator."""
+	import math
+	side = 10 if booklet else 12.7
+	tc = max(1, min(cells, math.floor((w - 2 * side) / 6.2) - (1 if booklet else 0)))
+	tl = max(1, min(lines, math.floor((h - 2 * side) / 10.0)))
+	ex, ey = cells - tc, lines - tl
+	left = (ex + 1) // 2
+	right = ex - left
+	if booklet and right > 0:
+		left, right = left + 1, right - 1
+	top = (ey + 1) // 2
+	return (top, ey - top, left, right)
+
+
 # Paper types: id, Thai name, English name, default margins (top, bottom, left, right). The same table as
-# BrailleProfile.Papers in the translator (cells × lines per page and these margins).
+# BrailleProfile.Papers in the translator (page size in mm, cells × lines that fit).
+_IN = 25.4
 _P, _L, _B = ("แนวตั้ง", "portrait"), ("แนวนอน", "landscape"), ("บุ๊กเล็ต (แผ่นแนวนอน พับครึ่ง)", "booklet (landscape sheet folded in half)")
-PAPERS = tuple((pid, "%s — %s" % (th, o[0]), "%s — %s" % (en, o[1]), m) for pid, th, en, o, m in (
-	("a4", "A4 (210 × 297 มม.)", "A4 (210 × 297 mm)", _P, (1, 0, 1, 1)),
-	("a4-landscape", "A4 (297 × 210 มม.)", "A4 (297 × 210 mm)", _L, (1, 0, 3, 3)),
-	("a3", "A3 (297 × 420 มม.)", "A3 (297 × 420 mm)", _P, (1, 0, 3, 3)),
-	("a3-landscape", "A3 (420 × 297 มม.)", "A3 (420 × 297 mm)", _L, (1, 0, 3, 3)),
-	("letter", "Letter (8.5 × 11 นิ้ว)", "Letter (8.5 × 11 in)", _P, (1, 0, 1, 0)),
-	("letter-landscape", "Letter (11 × 8.5 นิ้ว)", "Letter (11 × 8.5 in)", _L, (1, 1, 2, 1)),
-	("braille-11x11.5", "กระดาษอักษรเบรลล์ 11 × 11.5 นิ้ว", "Braille paper 11 × 11.5 in", _P, (1, 1, 2, 1)),
-	("braille-11.5x11", "กระดาษอักษรเบรลล์ 11.5 × 11 นิ้ว", "Braille paper 11.5 × 11 in", _L, (1, 0, 3, 2)),
-	("tractor-11x8.5", "กระดาษต่อเนื่อง 11 × 8.5 นิ้ว", "Tractor feed 11 × 8.5 in", _L, (1, 1, 2, 1)),
-	("a4-booklet", "A4 (แผ่น 297 × 210 มม. หน้าละ 148 × 210 มม.)", "A4 (sheet 297 × 210 mm, pages 148 × 210 mm)", _B, (1, 0, 2, 0)),
-	("a3-booklet", "A3 (แผ่น 420 × 297 มม. หน้าละ 210 × 297 มม.)", "A3 (sheet 420 × 297 mm, pages 210 × 297 mm)", _B, (1, 1, 3, 2)),
-	("letter-booklet", "Letter (แผ่น 11 × 8.5 นิ้ว หน้าละ 5.5 × 8.5 นิ้ว)", "Letter (sheet 11 × 8.5 in, pages 5.5 × 8.5 in)", _B, (1, 0, 2, 0)),
-	("tabloid-booklet", "11 × 17 นิ้ว (หน้าละ 8.5 × 11 นิ้ว)", "11 × 17 in (pages 8.5 × 11 in)", _B, (1, 0, 3, 1)),
-	("braille-booklet", "กระดาษอักษรเบรลล์ (แผ่น 11.5 × 11 นิ้ว หน้าละ 5.75 × 11 นิ้ว)", "Braille paper (sheet 11.5 × 11 in, pages 5.75 × 11 in)", _B, (1, 0, 2, 0)),
-	("tractor-booklet", "กระดาษต่อเนื่อง (แผ่น 11 × 8.5 นิ้ว หน้าละ 5.5 × 8.5 นิ้ว)", "Tractor feed (sheet 11 × 8.5 in, pages 5.5 × 8.5 in)", _B, (1, 0, 2, 0)),
+PAPERS = tuple((pid, "%s — %s" % (th, o[0]), "%s — %s" % (en, o[1]), nice_margins(w, h, c, l, o is _B)) for pid, th, en, o, w, h, c, l in (
+	("a4", "A4 (210 × 297 มม.)", "A4 (210 × 297 mm)", _P, 210, 297, 32, 28),
+	("a4-landscape", "A4 (297 × 210 มม.)", "A4 (297 × 210 mm)", _L, 297, 210, 46, 19),
+	("a3", "A3 (297 × 420 มม.)", "A3 (297 × 420 mm)", _P, 297, 420, 46, 41),
+	("a3-landscape", "A3 (420 × 297 มม.)", "A3 (420 × 297 mm)", _L, 420, 297, 66, 28),
+	("letter", "Letter (8.5 × 11 นิ้ว)", "Letter (8.5 × 11 in)", _P, 8.5 * _IN, 11 * _IN, 33, 26),
+	("letter-landscape", "Letter (11 × 8.5 นิ้ว)", "Letter (11 × 8.5 in)", _L, 11 * _IN, 8.5 * _IN, 43, 20),
+	("braille-11x11.5", "กระดาษอักษรเบรลล์ 11 × 11.5 นิ้ว", "Braille paper 11 × 11.5 in", _P, 11 * _IN, 11.5 * _IN, 43, 27),
+	("braille-11.5x11", "กระดาษอักษรเบรลล์ 11.5 × 11 นิ้ว", "Braille paper 11.5 × 11 in", _L, 11.5 * _IN, 11 * _IN, 45, 26),
+	("tractor-11x8.5", "กระดาษต่อเนื่อง 11 × 8.5 นิ้ว", "Tractor feed 11 × 8.5 in", _L, 11 * _IN, 8.5 * _IN, 43, 20),
+	("a4-booklet", "A4 (แผ่น 297 × 210 มม. หน้าละ 148 × 210 มม.)", "A4 (sheet 297 × 210 mm, pages 148 × 210 mm)", _B, 148.5, 210, 23, 19),
+	("a3-booklet", "A3 (แผ่น 420 × 297 มม. หน้าละ 210 × 297 มม.)", "A3 (sheet 420 × 297 mm, pages 210 × 297 mm)", _B, 210, 297, 33, 29),
+	("letter-booklet", "Letter (แผ่น 11 × 8.5 นิ้ว หน้าละ 5.5 × 8.5 นิ้ว)", "Letter (sheet 11 × 8.5 in, pages 5.5 × 8.5 in)", _B, 5.5 * _IN, 8.5 * _IN, 21, 19),
+	("tabloid-booklet", "11 × 17 นิ้ว (หน้าละ 8.5 × 11 นิ้ว)", "11 × 17 in (pages 8.5 × 11 in)", _B, 8.5 * _IN, 11 * _IN, 33, 26),
+	("braille-booklet", "กระดาษอักษรเบรลล์ (แผ่น 11.5 × 11 นิ้ว หน้าละ 5.75 × 11 นิ้ว)", "Braille paper (sheet 11.5 × 11 in, pages 5.75 × 11 in)", _B, 146, 11 * _IN, 22, 26),
 ))
 
 PRINT_PAGES = ("None", "Line", "TopCorner", "Both")

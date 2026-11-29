@@ -129,8 +129,8 @@ msgstr "ใส่คำที่จะแก้ 1 คำ"
 msgid "Type the braille with F D S J K L first"
 msgstr "พิมพ์อักษรเบรลล์ด้วยปุ่ม F D S J K L ก่อน"
 
-msgid "Braille &table"
-msgstr "ตารางอักษรเบรลล์ (&T)"
+msgid "&Translation"
+msgstr "การแปล (&T)"
 
 msgid "&Paper type"
 msgstr "ชนิดกระดาษ (&P)"
@@ -151,7 +151,10 @@ msgid "bottom right"
 msgstr "มุมขวาล่าง"
 
 msgid "top right"
-msgstr "มุมขวาบน (ค่าเริ่มต้น)"
+msgstr "มุมขวาบน"
+
+msgid "top left"
+msgstr "มุมซ้ายบน (ค่าเริ่มต้น)"
 
 msgid "Put a blank cell between Thai &words"
 msgstr "เว้นช่องว่างระหว่างคำไทย (&W)"
@@ -238,10 +241,10 @@ msgid "Print page &references"
 msgstr "ตำแหน่งหน้าอ้างอิงตาดี (&R)"
 
 msgid "a line of dots 3-6 and the print page number"
-msgstr "บรรทัดคั่นหน้า: เส้นจุด 3-6 ตามด้วยเลขหน้าตาดี (ค่าเริ่มต้น)"
+msgstr "บรรทัดคั่นหน้า: เส้นจุด 3-6 ตามด้วยเลขหน้าตาดี"
 
-msgid "in the top corner of each braille page"
-msgstr "มุมบนของหน้าอักษรเบรลล์"
+msgid "top right of each braille page"
+msgstr "มุมขวาบนของหน้าอักษรเบรลล์ (ค่าเริ่มต้น)"
 
 msgid "both"
 msgstr "ทั้งบรรทัดคั่นหน้าและมุมบน"

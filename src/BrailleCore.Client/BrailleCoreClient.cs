@@ -29,8 +29,8 @@ namespace ThaiBraille.Client
         public bool SpaceWords;
         public bool ReviewMarks;
         public bool Markdown;
-        public string PageNumbers = "None"; // None, BottomRight, TopRight
-        public string PrintPages = "Line";  // print page references: None, Line, TopCorner, Both
+        public string PageNumbers = "None"; // None, BottomRight, TopRight, TopLeft
+        public string PrintPages = "TopCorner";  // print page references: None, Line, TopCorner, Both
         public int MarginTop, MarginBottom, MarginLeft, MarginRight;   // lines / cells
 
         internal Dictionary<string, object> ToJson()
@@ -38,7 +38,7 @@ namespace ThaiBraille.Client
             var d = new Dictionary<string, object>
             {
                 { "table", Table }, { "spaceWords", SpaceWords }, { "reviewMarks", ReviewMarks },
-                { "markdown", Markdown }, { "pageNumbers", PageNumbers }, { "printPages", PrintPages ?? "Line" },
+                { "markdown", Markdown }, { "pageNumbers", PageNumbers }, { "printPages", PrintPages ?? "TopCorner" },
                 { "marginTop", MarginTop }, { "marginBottom", MarginBottom }, { "marginLeft", MarginLeft }, { "marginRight", MarginRight },
             };
             if (Width.HasValue) d["width"] = Width.Value;

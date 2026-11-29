@@ -17,7 +17,7 @@ from . import logic
 
 addonHandler.initTranslation()
 
-PAGE_NUMBERS = ("None", "BottomRight", "TopRight")
+PAGE_NUMBERS = ("None", "BottomRight", "TopRight", "TopLeft")
 
 # Set by the global plugin so the panel can reach the translator service (saving the key, testing).
 plugin = None
@@ -34,7 +34,7 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 		h = guiHelper.BoxSizerHelper(self, sizer=settingsSizer)
 
 		# Translators: label of the braille table choice.
-		self.table = h.addLabeledControl(_("Braille &table"), wx.Choice,
+		self.table = h.addLabeledControl(_("&Translation"), wx.Choice,
 			choices=[t[1] if thai else t[2] for t in logic.TABLES])
 		self.table.SetSelection(next((i for i, t in enumerate(logic.TABLES) if t[0] == c["table"]), 1))
 
@@ -66,8 +66,10 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 			# Translators: page number option.
 			_("bottom right"),
 			# Translators: page number option.
-			_("top right")])
-		self.pageNumbers.SetSelection(PAGE_NUMBERS.index(c["pageNumbers"]) if c["pageNumbers"] in PAGE_NUMBERS else 2)
+			_("top right"),
+			# Translators: page number position option (the default).
+			_("top left")])
+		self.pageNumbers.SetSelection(PAGE_NUMBERS.index(c["pageNumbers"]) if c["pageNumbers"] in PAGE_NUMBERS else 3)
 
 		# Translators: label of the print page reference position choice.
 		self.printPages = h.addLabeledControl(_("Print page &references"), wx.Choice, choices=[
@@ -76,11 +78,11 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 			# Translators: print page reference option.
 			_("a line of dots 3-6 and the print page number"),
 			# Translators: print page reference option.
-			_("in the top corner of each braille page"),
+			_("top right of each braille page"),
 			# Translators: print page reference option.
 			_("both")])
 		self.paper.Bind(wx.EVT_CHOICE, self.on_paper)
-		self.printPages.SetSelection(logic.PRINT_PAGES.index(c["printPages"]) if c["printPages"] in logic.PRINT_PAGES else 1)
+		self.printPages.SetSelection(logic.PRINT_PAGES.index(c["printPages"]) if c["printPages"] in logic.PRINT_PAGES else 2)
 
 		# Translators: checkbox.
 		self.spaceWords = h.addItem(wx.CheckBox(self, label=_("Put a blank cell between Thai &words")))

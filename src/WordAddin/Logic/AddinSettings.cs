@@ -14,10 +14,10 @@ namespace ThaiBraille.WordAddin.Logic
         public int Width;                            // 0 = from paper
         public int Lines;                            // 0 = from paper
         public int Indent = 2;
-        public string PageNumbers = "TopRight";      // braille page number: top right by default
-        public string PrintPages = "Line";           // print page references ([[หน้า n]] markers)
+        public string PageNumbers = "TopLeft";       // braille page number: top left by default
+        public string PrintPages = "TopCorner";      // print page references ([[หน้า n]] markers): top right
         public int MarginTop = 1, MarginBottom;      // lines (defaults: A4)
-        public int MarginLeft = 1, MarginRight = 1;  // cells
+        public int MarginLeft = 2, MarginRight = 1;  // cells
         public string PrintPageShortcut = DefaultPrintPageShortcut;   // Word: insert a print page reference
         public const string DefaultPrintPageShortcut = "Ctrl+Alt+Shift+P";
         public bool SpaceWords;
@@ -42,14 +42,14 @@ namespace ThaiBraille.WordAddin.Logic
         public static readonly string[] TableNames = { "ไทยเกรด 1 (ค่าเริ่มต้น)", "ไทยเกรด 2 (อักษรย่อ)", "ไทยเกรด 0 (แปลตามอักษรตัวพิมพ์)" };
         /// <summary>Paper types for "ส่งออกเป็นไฟล์อักษรเบรลล์" (ids also understood by the translator service).</summary>
         public static readonly string[] Papers = Embossers.FilePapers.Select(p => p.Id).ToArray();
-        public static readonly string[] PageNumberModes = { "None", "BottomRight", "TopRight" };
-        public static readonly string[] PageNumberNames = { "ไม่ใส่เลขหน้า", "มุมขวาล่าง", "มุมขวาบน (ค่าเริ่มต้น)" };
+        public static readonly string[] PageNumberModes = { "None", "BottomRight", "TopRight", "TopLeft" };
+        public static readonly string[] PageNumberNames = { "ไม่ใส่เลขหน้า", "มุมขวาล่าง", "มุมขวาบน", "มุมซ้ายบน (ค่าเริ่มต้น)" };
         public static readonly string[] PrintPageModes = { "None", "Line", "TopCorner", "Both" };
         public static readonly string[] PrintPageNames =
         {
             "ไม่ใส่หน้าอ้างอิงตาดี",
-            "บรรทัดคั่นหน้า: เส้นจุด 3-6 ตามด้วยเลขหน้าตาดี (ค่าเริ่มต้น)",
-            "มุมบนของหน้าอักษรเบรลล์ (ขวาบน หรือซ้ายบนเมื่อเลขหน้าอักษรเบรลล์อยู่ขวาบน)",
+            "บรรทัดคั่นหน้า: เส้นจุด 3-6 ตามด้วยเลขหน้าตาดี",
+            "มุมขวาบนของหน้าอักษรเบรลล์ (ค่าเริ่มต้น; ซ้ายบนเมื่อเลขหน้าอักษรเบรลล์อยู่ขวาบน)",
             "ทั้งบรรทัดคั่นหน้าและมุมบน",
         };
 

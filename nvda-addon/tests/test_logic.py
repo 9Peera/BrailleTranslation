@@ -317,7 +317,7 @@ def dialogs_and_settings_import():
 	settings = importlib.import_module("thaiBrailleStudio.settings")
 	assert dialogs.VK_TO_KEY[0x46] == "f" and dialogs.VK_TO_KEY[0xBA] == ";"
 	assert dialogs.CorrectionDialog.SCOPES == ("Once", "User", "Organization")
-	assert settings.PAGE_NUMBERS == ("None", "BottomRight", "TopRight")
+	assert settings.PAGE_NUMBERS == ("None", "BottomRight", "TopRight", "TopLeft")
 
 
 # ---------------------------------------------------------------- full flow with a real service

@@ -381,7 +381,7 @@ public sealed class CoreService : IDisposable
                 ReviewMarks = pr["reviewMarks"]?.GetValue<bool>() ?? false,
                 MarkdownHeadings = pr["markdown"]?.GetValue<bool>() ?? false,
                 PageNumbers = Enum.Parse<PageNumberPosition>(pr["pageNumbers"]?.GetValue<string>() ?? "None", true),
-                PrintPages = Enum.Parse<PrintPagePosition>(pr["printPages"]?.GetValue<string>() ?? "Line", true),
+                PrintPages = Enum.Parse<PrintPagePosition>(pr["printPages"]?.GetValue<string>() ?? "TopCorner", true),
                 MarginTop = pr["marginTop"]?.GetValue<int>() ?? 0,
                 MarginBottom = pr["marginBottom"]?.GetValue<int>() ?? 0,
                 MarginLeft = pr["marginLeft"]?.GetValue<int>() ?? 0,

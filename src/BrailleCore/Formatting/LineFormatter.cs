@@ -175,7 +175,8 @@ public sealed class LineFormatter
     private void Paginate(BrailleDocument doc, List<BrailleLine> lines, Func<int, string>? numberCells, bool corner)
     {
         bool numbered = _p.PageNumbers != PageNumberPosition.None && numberCells is not null && _p.LinesPerPage > 1;
-        bool top = (numbered && _p.PageNumbers == PageNumberPosition.TopRight) || (corner && _p.LinesPerPage > 2);
+        bool numTop = numbered && _p.PageNumbers is PageNumberPosition.TopRight or PageNumberPosition.TopLeft;
+        bool top = numTop || (corner && _p.LinesPerPage > 2);
         bool bottom = numbered && _p.PageNumbers == PageNumberPosition.BottomRight;
         int body = Math.Max(1, _p.LinesPerPage - (top ? 1 : 0) - (bottom ? 1 : 0));
         int k = 0, n = 1;
@@ -191,19 +192,19 @@ public sealed class LineFormatter
             k += bodyLines.Count;
             if (top)
             {
-                var head = new BrailleLine { Fixed = true, IsPageNumber = numbered && _p.PageNumbers == PageNumberPosition.TopRight };
-                string right = head.IsPageNumber ? numberCells!(n) : "";
+                // Braille page number at the top left or right; the print page number on the other side
+                // (at the right when the braille page number is not at the top).
+                var head = new BrailleLine { Fixed = true, IsPageNumber = numTop };
+                string braille = numTop ? numberCells!(n) : "";
                 string? label = corner ? bodyLines.FirstOrDefault()?.PrintPage : null;
-                string left = "";
-                if (label is not null)
-                {
-                    var pc = _printCells!(label);
-                    if (right.Length == 0) right = pc; else left = pc;
-                }
-                if (left.Length + right.Length + (left.Length > 0 ? 1 : 0) <= _p.CellsPerLine)
+                string print = label is null ? "" : _printCells!(label);
+                bool brailleLeft = numTop && _p.PageNumbers == PageNumberPosition.TopLeft;
+                string left = brailleLeft ? braille : (numTop ? print : "");
+                string right = brailleLeft ? print : (numTop ? braille : print);
+                if (left.Length + right.Length + (left.Length > 0 && right.Length > 0 ? 1 : 0) <= _p.CellsPerLine)
                 {
                     head.Cells.Append(left);
-                    head.Cells.Append(BrailleCells.Blank, _p.CellsPerLine - left.Length - right.Length).Append(right);
+                    if (right.Length > 0) head.Cells.Append(BrailleCells.Blank, _p.CellsPerLine - left.Length - right.Length).Append(right);
                 }
                 head.PrintPage = label;
                 page.Lines.Add(head);

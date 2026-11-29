@@ -79,7 +79,7 @@ namespace ThaiBraille.WordAddin.UI
             _tesseract.AccessibleName = "ตำแหน่ง tesseract.exe (เว้นว่าง = หาอัตโนมัติ)";
 
             var t = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Fill };
-            Row(t, "ตารางอักษรเบรลล์ (&G)", _table);
+            Row(t, "การแปล (&G)", _table);
             Row(t, "เครื่องพิมพ์อักษรเบรลล์ (&Y)", _model);
             Row(t, "ชนิดกระดาษ (&P)", _embPaper);
             Row(t, "", _paperInfo);

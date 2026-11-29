@@ -213,6 +213,9 @@ t.Test("print page references: change line, top corner, both; markers never tran
     T.True(p2.ToString().StartsWith(line.PrintNumberCells("3")) && p2.ToString().EndsWith(line.PageNumberCells(2)), "print page at left, braille page at right: " + p2);
     T.True(!corner.Document.Pages[0].Lines[0].ToString().StartsWith(BrailleCells.FromDots("3456")), "no print page before the first marker");
 
+    var tl = new BrailleEngine(new BrailleProfile { CellsPerLine = 20, LinesPerPage = 5, PageNumbers = PageNumberPosition.TopLeft, PrintPages = PrintPagePosition.TopCorner }, seg).Translate(text);
+    var head2 = tl.Document.Pages[1].Lines[0].ToString();
+    T.True(head2.StartsWith(line.PageNumberCells(2)) && head2.EndsWith(line.PrintNumberCells("3")) && head2.Length == 20, "braille page top left, print page top right: " + head2);
     var both = E(PrintPagePosition.Both).Translate(text);
     T.True(both.Document.Pages.All(pg => pg.Lines.Skip(1).FirstOrDefault()?.IsPrintPage != true), "change line left out at the top of a braille page");
     foreach (var pg in rl.Document.Pages.Take(rl.Document.Pages.Count - 1)) T.True(!pg.Lines[^1].IsPrintPage, "change line not last on a page");
@@ -382,9 +385,9 @@ t.Test("Word add-in: settings default to grade 1 and survive a round trip", () =
     var bad = ThaiBraille.WordAddin.Logic.AddinSettings.FromDictionary(new Dictionary<string, string> { ["Table"] = "../evil.ctb", ["Width"] = "999", ["Copies"] = "0" });
     T.Eq("th-g1.utb", bad.Table); T.Eq(0, bad.Width); T.Eq(1, bad.Copies);
     T.Eq(34, s.ToProfile().Width);
-    T.Eq(30, d.ToProfile().Width); T.Eq(27, d.ToProfile().Lines);   // A4: 32 × 28 on the page, margins 1/0/1/1
+    T.Eq(29, d.ToProfile().Width); T.Eq(27, d.ToProfile().Lines);   // A4: 32 × 28 on the page, margins 1/0/2/1
     T.Eq(32, d.EffectiveCells); T.Eq(28, d.EffectiveLines);
-    T.Eq("TopRight", d.PageNumbers);
+    T.Eq("TopLeft", d.PageNumbers); T.Eq("TopCorner", d.PrintPages);
 });
 t.Test("Word add-in: ink print RTF with interline text, one page per braille page", () =>
 {
@@ -426,8 +429,9 @@ t.Test("Index embossers: every model has papers within its limits, layout comman
     T.Throws(() => ThaiBraille.WordAddin.Logic.Embossers.Job(v3, brf, 43, 25, false, 1));
     T.Throws(() => ThaiBraille.WordAddin.Logic.Embossers.Job(v5, "0123456789", 5, 25, false, 1));
     var st = new ThaiBraille.WordAddin.Logic.AddinSettings { EmbosserId = "index-basic-d-v5", EmbosserPaper = "8.5x11" };
-    st.UsePaperMargins();   // Index papers: the embosser places the page itself (margins 0)
-    T.Eq(32, st.ToProfile().Width); T.Eq(25, st.ToProfile().Lines);
+    st.UsePaperMargins();
+    // Index 8.5 × 11 in: 32 × 25 on the page; balanced half-inch margins leave 30 × 25 of text
+    T.Eq(30, st.ToProfile().Width); T.Eq(25, st.ToProfile().Lines); T.Eq(32, st.EffectiveCells);
     var back = ThaiBraille.WordAddin.Logic.AddinSettings.FromDictionary(st.ToDictionary());
     T.Eq("index-basic-d-v5", back.EmbosserId); T.Eq("8.5x11", back.EmbosserPaper);
     T.Eq("generic", ThaiBraille.WordAddin.Logic.AddinSettings.FromDictionary(new Dictionary<string, string> { ["EmbosserModel"] = "nope" }).EmbosserId);
@@ -445,10 +449,17 @@ t.Test("paper types: same table in the translator and the add-in, every type fit
         T.True(f.TextCells >= 18 && f.TextLines >= 18, "useful text area: " + f.Id);
         T.True(f.ToString().Contains(f.Booklet ? "บุ๊กเล็ต" : f.Landscape ? "แนวนอน" : "แนวตั้ง"), "orientation named: " + f);
     }
-    foreach (var id in new[] { "a3", "a3-landscape", "a4-booklet", "a3-booklet", "letter-booklet", "braille-booklet", "tractor-booklet" })
+    foreach (var id in new[] { "a3", "a3-landscape", "a4-booklet", "a3-booklet", "letter-booklet", "braille-booklet", "tabloid-booklet" })
         T.True(BrailleProfile.Papers.ContainsKey(id), id);
     var st = new ThaiBraille.WordAddin.Logic.AddinSettings { Paper = "a3-booklet" }; st.UsePaperMargins();
-    T.Eq(28, st.TextCells); T.Eq(27, st.TextLines); T.True(st.Booklet, "booklet");
+    T.Eq(29, st.TextCells); T.Eq(27, st.TextLines); T.True(st.Booklet, "booklet");
+    T.True(!BrailleProfile.Papers.ContainsKey("tractor-booklet"), "no booklet for tractor feed paper");
+    foreach (var m in ThaiBraille.WordAddin.Logic.Embossers.All)
+        foreach (var ip in m.Papers)
+        {
+            T.True(ip.Left >= ip.Right && ip.Left - ip.Right <= (ip.Booklet ? 3 : 1) && ip.Top >= ip.Bottom && ip.Top - ip.Bottom <= 1, "balanced margins: " + m.Id + " " + ip.Id);
+            T.True(ip.TextCells * 6.2 <= ip.WidthMm - 20 || ip.Left + ip.Right == 0, "half-inch sides: " + m.Id + " " + ip.Id);
+        }
     var everest = ThaiBraille.WordAddin.Logic.Embossers.Find("index-everest-d-v5");
     var cmd = ThaiBraille.WordAddin.Logic.Embossers.LayoutCommand(everest, 28, 27, true, 1, booklet: true);
     T.True(!cmd.Contains(",DP") && cmd.Contains("BI1"), "booklet: print type from the panel, binding margin 1: " + cmd);

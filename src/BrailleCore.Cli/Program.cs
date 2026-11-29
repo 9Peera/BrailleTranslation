@@ -40,8 +40,8 @@ static class Cli
           tbs translate (-t "ข้อความ" | -f ไฟล์ใดก็ได้ที่ import ได้) [-o out.brf|.pef|.txt] [ตัวเลือก OCR เหมือน import]
                         [--table th-g0.utb|th-g1.utb|th-g2.ctb] [--width 40] [--lines 25] [--paper a4|a3|a4-booklet|…]
                         [--space-words] [--indent 2] [--review-marks] [--rules-db db] [--doc-rules rules.json]
-                        [--page-numbers none|bottom|top] [--markdown]   (ไฟล์ .md เปิด --markdown ให้อัตโนมัติ)
-                        [--print-pages none|line|corner|both]   หน้าอ้างอิงตาดีจากเครื่องหมาย [[หน้า 12]] ในข้อความ
+                        [--page-numbers none|bottom|top|topleft] [--markdown]   (ไฟล์ .md เปิด --markdown ให้อัตโนมัติ)
+                        [--print-pages corner|line|both|none]   หน้าอ้างอิงตาดีจากเครื่องหมาย [[หน้า 12]] ในข้อความ
                         [--margin-top n] [--margin-bottom n] [--margin-left n] [--margin-right n]   ระยะขอบ (บรรทัด/ตัวอักษร)
           tbs rules add --word คำ (--dots 1245-136 | --cells ⠛⠥ | --text "ถูก|วาง")
                         [--table th-g2.ctb|*] [--scope user|organization|document] [--note ...] [--db path]
@@ -219,9 +219,10 @@ static class Cli
                 "none" => PageNumberPosition.None,
                 "bottom" => PageNumberPosition.BottomRight,
                 "top" => PageNumberPosition.TopRight,
-                var x => throw new ArgumentException($"--page-numbers {x}: use none, bottom or top"),
+                "topleft" or "top-left" or "left" => PageNumberPosition.TopLeft,
+                var x => throw new ArgumentException($"--page-numbers {x}: use none, bottom, top or topleft"),
             },
-            PrintPages = (o.Get("--print-pages") ?? "line").ToLowerInvariant() switch
+            PrintPages = (o.Get("--print-pages") ?? "corner").ToLowerInvariant() switch
             {
                 "none" => PrintPagePosition.None,
                 "line" => PrintPagePosition.Line,
