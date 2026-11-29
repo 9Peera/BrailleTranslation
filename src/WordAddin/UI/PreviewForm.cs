@@ -66,6 +66,7 @@ namespace ThaiBraille.WordAddin.UI
             buttons.Controls.Add(MakeButton("บันทึก PEF...", () => Safe(() => _host.Save(this, Result, "pef", _snap))));
             buttons.Controls.Add(MakeButton("บันทึกข้อความเบรลล์...", () => Safe(() => _host.Save(this, Result, "txt", _snap))));
             buttons.Controls.Add(MakeButton("ตั้งค่า...", () => Safe(() => { _host.ShowSettings(this); Retranslate(); })));
+            buttons.Controls.Add(MakeButton("แจ้งปัญหา...", () => Safe(ReportFromPreview)));
             var close = MakeButton("ปิด", Close);
             buttons.Controls.Add(close);
             CancelButton = close;
@@ -77,6 +78,26 @@ namespace ThaiBraille.WordAddin.UI
             Controls.Add(_summary);
             Fill(0);
             Shown += (s, e) => { _braille.Focus(); _braille.Select(0, 0); UpdateWhere(); };
+        }
+
+        /// <summary>Report from the preview: the source around the caret and the braille page the caret is on.</summary>
+        private void ReportFromPreview()
+        {
+            int line = _braille.GetLineFromCharIndex(_braille.SelectionStart);
+            int page = 0, row = 0;
+            for (int p = 0; p < Result.Pages.Count; p++)
+            {
+                int n = Result.Pages[p].Lines.Count + (p > 0 ? 1 : 0);
+                if (row + n > line) { page = p; break; }
+                row += n; page = p;
+            }
+            var braille = string.Join("\n", Result.Pages[page].Lines.Select(l => (l.Cells ?? "").TrimEnd('\u2800')));
+            var src = _snap.Text ?? "";
+            var firstSpan = Result.Pages[page].Lines.SelectMany(l => l.Spans).FirstOrDefault();
+            int at = firstSpan != null ? firstSpan.Start : 0;
+            int from = Math.Max(0, Math.Min(at, src.Length) - 200);
+            var text = src.Substring(from, Math.Min(1500, src.Length - from));
+            _host.ReportProblem(this, "", text, "หน้า " + Result.Pages[page].Number + "\n" + braille);
         }
 
         private Button MakeButton(string text, System.Action click)

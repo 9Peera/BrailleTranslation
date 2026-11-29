@@ -125,6 +125,9 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 		# Translators: button that opens the page where an API key is created.
 		getKey = h.addItem(wx.Button(self, label=_("Get an API key (playground.opentyphoon.ai)")))
 		getKey.Bind(wx.EVT_BUTTON, lambda evt: webbrowser.open(logic.TYPHOON_KEY_URL))
+		# Translators: button that opens the problem report dialog.
+		report = h.addItem(wx.Button(self, label=_("Report a problem...")))
+		report.Bind(wx.EVT_BUTTON, lambda evt: plugin and plugin.report_problem())
 
 	def on_paper(self, evt):
 		"""A paper type brings its own well-centred margins; characters and lines follow the paper again."""

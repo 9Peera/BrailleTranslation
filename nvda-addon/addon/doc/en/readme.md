@@ -10,6 +10,7 @@ segmentation so lines break only between words.
 - **NVDA+Alt+Shift+B** translates the text on the clipboard
 - **NVDA+Alt+O** opens a document — PDF (scanned pages are read with OCR), EPUB, DAISY, Word, web page, image — and translates it, or opens a braille file (BRF, PEF) and shows it as print
 - **NVDA+Alt+P** inserts a print page reference `[[หน้า n]]` at the cursor (Notepad, Word, Notepad++, any edit field), suggesting the page after the previous one. When translated, the print page number appears at the top right of each braille page (the braille page number is at the top left), or as a line of dots 3-6 ending with the number, as set in the settings. Change the key in Preferences > Input gestures
+- **NVDA+Alt+Shift+R** reports a problem to the developer: say what happened; the program version, settings, the selected text with its braille and recent errors are attached, and a filled-in e-mail opens (or Gmail in the browser): just send it
 - Gestures can be changed in NVDA menu > Preferences > Input gestures > ThaiBraille Studio
 
 ## Braille preview

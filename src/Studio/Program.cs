@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -28,7 +29,7 @@ namespace ThaiBraille.Studio
             Application.SetCompatibleTextRenderingDefault(false);
             var o = Options.Parse(args);
             IWin32Window owner = o.Owner != IntPtr.Zero ? new Win32Window(o.Owner) : null;
-            using (var host = new StudioHost(owner))
+            using (var host = new StudioHost(owner) { App = o.App })
             {
                 if (o.Mode != "selftest") host.UpdateOcrInBackground();
                 try { return Run(host, o, owner); }
@@ -48,6 +49,13 @@ namespace ThaiBraille.Studio
                 case "settings": host.ShowSettings(owner); return 0;
                 case "about": host.ShowAbout(owner, "Thai Braille Studio"); return 0;
                 case "selftest": Write(o.Result, SelfTest(host)); return 0;
+                case "report":
+                {
+                    // Notepad++ and the Start menu: --input holds the selected text (may be absent).
+                    var text = o.Input != null && File.Exists(o.Input) ? File.ReadAllText(o.Input) : null;
+                    host.ReportProblem(owner, "", string.IsNullOrWhiteSpace(text) ? null : text, null);
+                    return 0;
+                }
                 case "printpage":
                 {
                     // Notepad++: --input holds the text before the cursor; the result is "insert [[หน้า n]]".
@@ -176,6 +184,12 @@ namespace ThaiBraille.Studio
             File.Delete(html);
             if (imp.Text != "# หัวเรื่อง\nเนื้อความ") throw new Exception("import: " + imp.Text);
             sb.AppendLine("ok  import HTML through the service");
+            var rep = host.BuildReport("ทดสอบระบบแจ้งปัญหา", "", "อักษรเบรลล์ไทย", null);
+            if (!rep["body"].Contains("อักษรเบรลล์ไทย") || !rep["body"].Any(ch => ch > (char)0x2800 && ch <= (char)0x28FF) || !rep["gmail"].StartsWith("https://mail.google.com/")
+                || !rep["mailto"].StartsWith("mailto:9peera@gmail.com") || !File.Exists(rep["file"]) || rep["body"].IndexOf("ApiKey", StringComparison.OrdinalIgnoreCase) >= 0)
+                throw new Exception("report: " + rep["body"]);
+            File.Delete(rep["file"]);
+            sb.AppendLine("ok  problem report (" + rep["body"].Length + " chars)");
             var brf = Path.Combine(Path.GetTempPath(), "tbs-selftest-" + Guid.NewGuid().ToString("N") + ".brf");
             File.WriteAllText(brf, res.Brf, Encoding.ASCII);
             var back = host.BackTranslate(brf);
@@ -195,7 +209,7 @@ namespace ThaiBraille.Studio
 
         private sealed class Options
         {
-            public string Input, Source, Title, Word, Result, Mode = "preview";
+            public string Input, Source, Title, Word, Result, Mode = "preview", App;
             public IntPtr Owner;
 
             public static Options Parse(string[] args)
@@ -213,6 +227,7 @@ namespace ThaiBraille.Studio
                         case "--word": o.Word = next(); break;
                         case "--result": o.Result = next(); break;
                         case "--mode": o.Mode = next(); break;
+                        case "--app": o.App = next(); break;
                         case "--owner":
                             long h; if (long.TryParse(next(), NumberStyles.Integer, CultureInfo.InvariantCulture, out h)) o.Owner = new IntPtr(h);
                             break;

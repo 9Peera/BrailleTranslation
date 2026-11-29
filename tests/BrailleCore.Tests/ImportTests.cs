@@ -47,6 +47,29 @@ static class ImportTests
 
     public static void Run(T t)
     {
+        t.Test("problem report: description required, secrets left out, links filled in, errors attached, file saved", () =>
+        {
+            var home = Path.Combine(Path.GetTempPath(), "tbs-rep-" + Guid.NewGuid().ToString("N"));
+            var old = Environment.GetEnvironmentVariable("TBS_HOME");
+            Environment.SetEnvironmentVariable("TBS_HOME", home);
+            try
+            {
+                T.Throws(() => ThaiBraille.Core.Diagnostics.ProblemReport.Build("  ", null, null, null, null, null, null));
+                ThaiBraille.Core.Diagnostics.ErrorLog.Write("test", "พังตอนแปล", new InvalidOperationException("boom"));
+                var settings = new System.Text.Json.Nodes.JsonObject { ["Table"] = "th-g1.utb", ["OcrApiKey"] = "sk-secret", ["Token"] = "t" };
+                var r = ThaiBraille.Core.Diagnostics.ProblemReport.Build("แปลคำว่า ก ผิด\nบรรทัดสอง", "081-xxx", "Word 16", settings, "กขค", "⠁⠃", "th-g1.utb");
+                T.True(r.Subject.Contains("แปลคำว่า ก ผิด") && !r.Subject.Contains("บรรทัดสอง"), r.Subject);
+                T.True(r.Body.Contains("Table = th-g1.utb") && !r.Body.Contains("sk-secret") && !r.Body.Contains("Token"), "no secrets");
+                T.True(r.Body.Contains("081-xxx") && r.Body.Contains("กขค") && r.Body.Contains("⠁⠃") && r.Body.Contains("boom"), "contents");
+                T.True(r.MailTo.StartsWith("mailto:9peera@gmail.com?subject=") && r.Gmail.StartsWith("https://mail.google.com/mail/?view=cm") &&
+                       r.GitHub.StartsWith("https://github.com/9Peera/BrailleTranslation/issues/new?"), "links");
+                T.True(File.Exists(r.File) && File.ReadAllText(r.File).Contains("กขค"), "saved");
+                var big = ThaiBraille.Core.Diagnostics.ProblemReport.Build("ยาว", null, null, null, new string('ก', 5000), null, null);
+                T.True(Uri.UnescapeDataString(big.MailTo).Contains("Ctrl+V") && big.MailTo.Length < 20000, "long reports are cut in links");
+            }
+            finally { Environment.SetEnvironmentVariable("TBS_HOME", old); try { Directory.Delete(home, true); } catch { } }
+        });
+
         t.Test("Typhoon API key: saved once, found by every program, test reports a missing key", () =>
         {
             var home = Path.Combine(Path.GetTempPath(), "tbs-key-" + Guid.NewGuid().ToString("N"));

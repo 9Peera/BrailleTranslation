@@ -299,6 +299,30 @@ namespace ThaiBraille.Client
             return (string)((Dictionary<string, object>)Call("backtranslate", p))["text"];
         }
 
+        /// <summary>
+        /// Builds a problem report (saved as a file too). Returns subject, body, file, mailto, gmail, github, to.
+        /// braille null = translated from text with the profile.
+        /// </summary>
+        public Dictionary<string, string> BuildReport(string description, string contact, string app,
+            Dictionary<string, string> settings, string text, string braille, BrailleProfileOptions profile)
+        {
+            var p = new Dictionary<string, object> { { "description", description ?? "" } };
+            if (!string.IsNullOrEmpty(contact)) p["contact"] = contact;
+            if (!string.IsNullOrEmpty(app)) p["app"] = app;
+            if (settings != null) p["settings"] = settings.ToDictionary(kv => kv.Key, kv => (object)kv.Value);
+            if (!string.IsNullOrEmpty(text)) p["text"] = text;
+            if (!string.IsNullOrEmpty(braille)) p["braille"] = braille;
+            if (profile != null) p["profile"] = profile.ToJson();
+            var r = (Dictionary<string, object>)Call("report.build", p);
+            return r.ToDictionary(kv => kv.Key, kv => kv.Value as string ?? "");
+        }
+
+        /// <summary>Adds a line to the shared error log (never throws).</summary>
+        public void LogError(string source, string message)
+        {
+            try { Call("log.error", new Dictionary<string, object> { { "source", source }, { "message", message ?? "" } }); } catch { }
+        }
+
         /// <summary>Checks the Typhoon connection. apiKey null = the saved key. Returns (ok, message).</summary>
         public KeyValuePair<bool, string> TestOcr(string url, string apiKey, string model)
         {

@@ -92,6 +92,8 @@ public sealed class CoreService : IDisposable
                 "segment" => Segment(p),
                 "import" => Import(p),
                 "ocr.update" => OcrUpdate(p),
+                "report.build" => ReportBuild(p),
+                "log.error" => LogError(p),
                 "ocr.test" => OcrTest(p),
                 "ocr.setKey" => OcrSetKey(p),
                 "text.repair" => TextRepair(p),
@@ -112,6 +114,12 @@ public sealed class CoreService : IDisposable
         }
         catch (Exception ex)
         {
+            try
+            {
+                var m = (JsonNode.Parse(requestLine) as JsonObject)?["method"]?.GetValue<string>() ?? "?";
+                if (ex is not RpcException) ThaiBraille.Core.Diagnostics.ErrorLog.Write("service " + m, ex.GetBaseException().Message, ex is ArgumentException ? null : ex);
+            }
+            catch { }
             var (code, msg) = ex switch
             {
                 RpcException r => (r.Code, r.Message),
@@ -198,6 +206,42 @@ public sealed class CoreService : IDisposable
             ? (File.Exists(path) ? ThaiBraille.Core.Output.BrailleReader.BackTranslateFile(path, bt) : throw new ArgumentException("ไม่พบไฟล์: " + path))
             : bt.Decode(Str(p, "cells"));
         return new JsonObject { ["text"] = text };
+    }
+
+    /// <summary>
+    /// report.build {description, contact?, app?, settings?{}, text?, braille?, profile?} → {subject, body, file,
+    /// mailto, gmail, github, to}. Braille is translated from text with the profile when not given.
+    /// </summary>
+    private JsonNode ReportBuild(JsonObject p)
+    {
+        var text = p["text"]?.GetValue<string>();
+        var braille = p["braille"]?.GetValue<string>();
+        string? table = (p["profile"] as JsonObject)?["table"]?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(braille) && !string.IsNullOrWhiteSpace(text))
+        {
+            try
+            {
+                var engine = Engine(p["profile"] as JsonObject);
+                table = engine.Profile.Table;
+                var r = engine.Translate(text!.Length > 1500 ? text[..1500] : text!);
+                braille = string.Join("\n", r.Document.Pages.Take(3).SelectMany(pg => pg.Lines.Select(l => l.ToString().TrimEnd('⠀')))).Trim('\n');
+            }
+            catch (Exception ex) { braille = "(แปลไม่ได้: " + ex.GetBaseException().Message + ")"; }
+        }
+        var rep = ThaiBraille.Core.Diagnostics.ProblemReport.Build(p["description"]?.GetValue<string>() ?? "", p["contact"]?.GetValue<string>(),
+            p["app"]?.GetValue<string>(), p["settings"] as JsonObject, text, braille, table);
+        return new JsonObject
+        {
+            ["subject"] = rep.Subject, ["body"] = rep.Body, ["file"] = rep.File, ["mailto"] = rep.MailTo,
+            ["gmail"] = rep.Gmail, ["github"] = rep.GitHub, ["to"] = ThaiBraille.Core.Diagnostics.ProblemReport.SupportEmail,
+        };
+    }
+
+    /// <summary>log.error {source, message} — front ends (Word, NVDA) add their errors to the shared log.</summary>
+    private JsonNode LogError(JsonObject p)
+    {
+        ThaiBraille.Core.Diagnostics.ErrorLog.Write(p["source"]?.GetValue<string>() ?? "client", p["message"]?.GetValue<string>() ?? "");
+        return new JsonObject { ["ok"] = true };
     }
 
     /// <summary>ocr.test {url?, apiKey?, model?} → {ok, message, models[]} (the saved key is used when apiKey is absent).</summary>

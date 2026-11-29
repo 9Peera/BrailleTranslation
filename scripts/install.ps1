@@ -32,6 +32,7 @@ $Clsid = "{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}"
 $ClassName = "ThaiBraille.WordAddin.Connect"
 $ShortcutName = "Thai Braille Studio"
 $SendToName = "อักษรเบรลล์ (Thai Braille Studio)"
+$ReportName = "แจ้งปัญหา Thai Braille Studio"
 
 if ($AllUsers) {
     $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -113,12 +114,13 @@ function Test-Writable([string]$dir) {
     try { $p = Join-Path $dir ".tbs-write-test"; [IO.File]::WriteAllText($p, ""); Remove-Item $p -Force; return $true } catch { return $false }
 }
 
-function New-Shortcut([string]$path, [string]$target, [string]$description) {
+function New-Shortcut([string]$path, [string]$target, [string]$description, [string]$arguments = "") {
     # WScript.Shell cannot save to a non-ASCII path, so save under an ASCII name and rename.
     $tmp = Join-Path (Split-Path $path) ("tbs-" + [Guid]::NewGuid().ToString("N") + ".lnk")
     $sh = New-Object -ComObject WScript.Shell
     $lnk = $sh.CreateShortcut($tmp)
     $lnk.TargetPath = $target
+    if ($arguments) { $lnk.Arguments = $arguments }
     $lnk.WorkingDirectory = Split-Path $target
     $lnk.Description = $description
     $lnk.Save()
@@ -139,7 +141,7 @@ foreach ($name in @("tbs", "ThaiBrailleStudio")) {
 if ($Uninstall) {
     Remove-WordRegistration
     if (Test-Path $AppKey) { Remove-ItemProperty $AppKey -Name StudioPath, CorePath -ErrorAction SilentlyContinue }   # settings stay
-    foreach ($l in @((Join-Path $ProgramsDir "$ShortcutName.lnk"), (Join-Path $SendToDir "$SendToName.lnk"))) { if (Test-Path $l) { Remove-Item $l -Force } }
+    foreach ($l in @((Join-Path $ProgramsDir "$ShortcutName.lnk"), (Join-Path $ProgramsDir "$ReportName.lnk"), (Join-Path $SendToDir "$SendToName.lnk"))) { if (Test-Path $l) { Remove-Item $l -Force } }
     if ($npp) {
         $pd = Join-Path $npp "plugins\ThaiBrailleStudio"
         if (Test-Path $pd) { try { Remove-Item $pd -Recurse -Force } catch { Write-Warning "ลบปลั๊กอิน Notepad++ ไม่ได้ ($pd) — ลองใหม่ด้วยสิทธิ์ผู้ดูแลระบบ" } }
@@ -179,6 +181,7 @@ if (-not $NoWord -and (Test-Path $wordDll)) {
 if (Test-Path $studioExe) {
     if (-not $NoShortcuts) {
         New-Shortcut (Join-Path $ProgramsDir "$ShortcutName.lnk") $studioExe "แปลไฟล์ข้อความเป็นอักษรเบรลล์ แก้คำ และพิมพ์"
+        New-Shortcut (Join-Path $ProgramsDir "$ReportName.lnk") $studioExe "แจ้งปัญหาการใช้งานให้ผู้พัฒนา" "--mode report"
         if (-not $AllUsers) { New-Shortcut (Join-Path $SendToDir "$SendToName.lnk") $studioExe "แปลไฟล์นี้เป็นอักษรเบรลล์" }
     }
     $done += "โปรแกรม Thai Braille Studio (เมนูเริ่ม และ คลิกขวาที่ไฟล์ → ส่งไปยัง)"
