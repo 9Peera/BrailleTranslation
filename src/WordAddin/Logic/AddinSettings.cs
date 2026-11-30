@@ -157,7 +157,7 @@ namespace ThaiBraille.WordAddin.Logic
             s.Interline = Bool(d, "Interline", true);
             if (d.TryGetValue("ServerPath", out v)) s.ServerPath = v ?? "";
             if (d.TryGetValue("EmbosserModel", out v)) s.EmbosserId = Embossers.Find(v).Id;
-            if (d.TryGetValue("EmbosserPaper", out v)) s.EmbosserPaper = Embossers.FindPaper(Embossers.Find(s.EmbosserId), v).Id;
+            if (d.TryGetValue("EmbosserPaper", out v) && !string.IsNullOrEmpty(v)) s.EmbosserPaper = Embossers.FindPaper(Embossers.Find(s.EmbosserId), v).Id;
             s.Duplex = Bool(d, "Duplex", false);
             if (d.TryGetValue("Book", out v)) s.Book = BookSettings.Parse(v);
             s.UseWordStyles = Bool(d, "UseWordStyles", true);

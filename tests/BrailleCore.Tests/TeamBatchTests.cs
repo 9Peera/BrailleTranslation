@@ -121,6 +121,17 @@ static class TeamBatchTests
             File.Delete(f);
         });
 
+        t.Test("settings round trip is exact (backup and restore change nothing)", () =>
+        {
+            foreach (var s0 in new[] { new AddinSettings(), new AddinSettings { Table = "th-g2.ctb", Width = 30, HAlign = "Right", TeamFolder = "x" } })
+            {
+                var a = s0.ToDictionary();
+                var b = AddinSettings.FromDictionary(Backup.Merge(a, a)).ToDictionary();
+                var diff = a.Keys.Union(b.Keys).Where(k => !a.ContainsKey(k) || !b.ContainsKey(k) || a[k] != b[k]).Select(k => k + ": " + (a.ContainsKey(k) ? a[k] : "-") + " → " + (b.ContainsKey(k) ? b[k] : "-")).ToList();
+                T.True(diff.Count == 0, string.Join("; ", diff));
+            }
+        });
+
         t.Test("backup: settings and corrections round trip; no API key; this computer's settings stay", () =>
         {
             var dir = Tmp(); var zip = Path.Combine(dir, Backup.DefaultName(new DateTime(2026, 12, 1)));
