@@ -70,6 +70,7 @@ static class Cli
             "repair" => Repair(o),
             "back" => Back(o),
             "tables" => ListTables(),
+            "backtest" => BackTest(o),
             "rules" => Rules(o),
             "dots" => Dots(o),
             "chord" => Chord(o),
@@ -170,6 +171,24 @@ static class Cli
         Console.WriteLine($"manifest: {r.ManifestSource}");
         Console.WriteLine(r.ToString());
         return r.Errors.Count == 0 ? 0 : 4;
+    }
+
+    /// <summary>tbs backtest [--table t|all] [--corpus file] [--misses]: how well braille is read back.</summary>
+    static int BackTest(Opts o)
+    {
+        var seg = ThaiSegmenter.LoadDefault();
+        var corpus = o.Get("--corpus") ?? DataPaths.Corpus("thai-english-sentences.txt");
+        var sentences = File.ReadLines(corpus).Where(l => l.Trim().Length > 0 && !l.StartsWith('#')).ToList();
+        var tables = (o.Get("--table") ?? "all") == "all"
+            ? TableCatalog.All.Where(t => t.ThaiGrade != null).Select(t => t.File).ToList()
+            : new List<string> { o.Get("--table")! };
+        foreach (var t in tables)
+        {
+            var sc = BackAccuracy.Measure(t, sentences, seg);
+            Console.WriteLine(sc);
+            if (o.Has("--misses")) foreach (var (e, a) in sc.Misses) Console.WriteLine($"    {e}\n  → {a}");
+        }
+        return 0;
     }
 
     static int ListTables()
@@ -319,11 +338,16 @@ static class Cli
         string payload = ext switch
         {
             ".brf" => BrailleWriters.ToBrf(r.Document),
-            ".pef" => BrailleWriters.ToPef(r.Document, Path.GetFileNameWithoutExtension(outPath!)),
+            ".pef" => BrailleWriters.ToPef(r.Document, Path.GetFileNameWithoutExtension(outPath!), source: SourceMap.Build(r, engine.Profile.Table)),
             _ => BrailleWriters.ToUnicodeText(r.Document, engine.Profile.ReviewMarks),
         };
         if (outPath is null) Console.Write(payload);
-        else File.WriteAllText(outPath, payload, new UTF8Encoding(false));
+        else
+        {
+            File.WriteAllText(outPath, payload, new UTF8Encoding(false));
+            // the print text beside a BRF, for reading it back exactly (tbs back)
+            if (ext == ".brf" && !o.Has("--no-source")) File.WriteAllText(outPath + SourceMap.Extension, SourceMap.Build(r, engine.Profile.Table), new UTF8Encoding(false));
+        }
         var d = r.Document;
         Console.Error.WriteLine($"-- {engine.Profile.Table}, {d.CellsPerLine}x{d.LinesPerPage}: {d.Pages.Count} หน้า, {d.AllLines.Count()} บรรทัด | ตัดคำยาวที่พยางค์ {d.LongWordSplits} | ตัดกลางคำ (ต้องตรวจ) {d.HardSplits} | ต้องตรวจ {r.ReviewItems.Count()} | ใช้คำแก้ {r.AppliedRuleIds.Count}" + (outPath is null ? "" : $" → {outPath}"));
         return 0;
@@ -459,7 +483,7 @@ sealed class Opts
 {
     private readonly Dictionary<string, string?> _named = new();
     public List<string> Positional { get; } = new();
-    private static readonly HashSet<string> Flags = new() { "--space-words", "--review-marks", "--markdown", "--stdio", "--force-ocr", "--offline", "--ocr", "--clear", "--running-head-first-page" };
+    private static readonly HashSet<string> Flags = new() { "--space-words", "--review-marks", "--markdown", "--stdio", "--force-ocr", "--offline", "--ocr", "--clear", "--running-head-first-page", "--no-source", "--misses" };
 
     public static Opts Parse(string[] a)
     {

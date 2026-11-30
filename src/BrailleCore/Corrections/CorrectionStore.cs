@@ -52,6 +52,8 @@ public sealed class CorrectionStore : IDisposable
     {
         if (string.IsNullOrWhiteSpace(r.Source)) throw new ArgumentException("Source word is empty.");
         if (r.Source.Any(char.IsWhiteSpace)) throw new ArgumentException("Source must be a single word (no spaces).");
+        if (r.Kind == RuleKind.Back && (!r.Source.All(Translation.BrailleCells.IsCell) || string.IsNullOrWhiteSpace(r.Result)))
+            throw new ArgumentException("Reading-back rule: braille cells and the print text are needed.");
         if (r.Kind == RuleKind.Braille && !r.Result.All(Translation.BrailleCells.IsCell))
             throw new ArgumentException("Braille result must be Unicode braille cells.");
         if (r.Kind == RuleKind.Text && string.IsNullOrWhiteSpace(r.ResultPlain))
@@ -156,7 +158,7 @@ public sealed class RuleSet
     {
         var set = new RuleSet();
         foreach (var r in levels.SelectMany(x => x)
-                     .Where(r => r.Status == RuleStatus.Active && r.AppliesTo(table))
+                     .Where(r => r.Status == RuleStatus.Active && r.Kind != RuleKind.Back && r.AppliesTo(table))
                      .OrderBy(r => r.Scope)              // organisation first, narrower scopes overwrite
                      .ThenBy(r => r.Table == "*" ? 0 : 1) // table-specific beats generic
                      .ThenBy(r => r.CreatedAt))

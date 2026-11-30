@@ -230,6 +230,10 @@ class PreviewDialog(wx.Dialog):
 			data = result.get(fmt) or ""
 			with open(path, "w", encoding="ascii" if fmt == "brf" else "utf-8", newline="") as f:
 				f.write(data)
+			if fmt == "brf" and result.get("tbs"):
+				# the print text beside the BRF: reading the file back gives English words and names exactly
+				with open(path + ".tbs", "w", encoding="utf-8", newline="") as f:
+					f.write(result["tbs"])
 			# Translators: after saving a braille file.
 			ui.message(_("Saved {file}").format(file=path))
 

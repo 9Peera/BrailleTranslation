@@ -9,6 +9,9 @@ public enum RuleKind
     Braille,
     /// <summary>Word → corrected text; '|' marks word breaks (OCR error, misspelling, wrong segmentation).</summary>
     Text,
+    /// <summary>Reading back: braille cells of a word (Source) → its print text (Result), e.g. ⠛⠙ → "good" rather
+    /// than "กด". Chosen while checking a back-translated file; used only when reading braille back.</summary>
+    Back,
 }
 
 /// <summary>Where a correction applies. Higher scopes are overridden by narrower ones.</summary>

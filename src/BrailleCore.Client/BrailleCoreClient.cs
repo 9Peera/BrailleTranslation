@@ -74,6 +74,16 @@ namespace ThaiBraille.Client
 
     public sealed class GraphicDot { public double X, Y; public bool Braille; }
 
+    /// <summary>A word that reads both as Thai and as English: the reading chosen and the other one.</summary>
+    public sealed class BackReview { public string Cells, Text, Alternative; public bool English; }
+
+    public sealed class BackResult
+    {
+        public string Text;
+        public List<BackReview> Reviews = new List<BackReview>();
+        public int FromSource, Lines;
+    }
+
     /// <summary>A tactile graphic: braille-cell lines (graphic.cells) or raised dots in mm (graphic.page).</summary>
     public sealed class GraphicResult
     {
@@ -160,6 +170,8 @@ namespace ThaiBraille.Client
         /// <summary>What the automatic formatting did (spacesCollapsed, linesJoined, blankLinesRemoved, headings, listItems, blocks, overrides).</summary>
         public Dictionary<string, int> FormatStats = new Dictionary<string, int>();
         public string Unicode, Brf, Pef;
+        /// <summary>The print text of each line, saved beside a BRF as file.brf.tbs (exact reading back).</summary>
+        public string Source;
     }
 
     public sealed class BrailleCoreClient : IDisposable
@@ -286,6 +298,7 @@ namespace ThaiBraille.Client
             if (st.TryGetValue("format", out fs) && fs is Dictionary<string, object>)
                 foreach (var kv in (Dictionary<string, object>)fs) res.FormatStats[kv.Key] = Int(kv.Value);
             res.Unicode = r["unicode"] as string; res.Brf = r["brf"] as string; res.Pef = r["pef"] as string;
+            res.Source = r.ContainsKey("tbs") ? r["tbs"] as string : null;
             return res;
         }
 
@@ -341,6 +354,35 @@ namespace ThaiBraille.Client
             var p = new Dictionary<string, object> { { "table", table ?? "th-g1.utb" } };
             if (!string.IsNullOrEmpty(path)) p["path"] = path; else p["cells"] = cells ?? "";
             return (string)((Dictionary<string, object>)Call("backtranslate", p))["text"];
+        }
+
+        /// <summary>Reading back with the words that read both as Thai and as English, and the lines taken from the
+        /// print text kept with the file.</summary>
+        public BackResult BackTranslateDetailed(string path, string cells, string table)
+        {
+            var p = new Dictionary<string, object> { { "table", table ?? "th-g1.utb" } };
+            if (!string.IsNullOrEmpty(path)) p["path"] = path; else p["cells"] = cells ?? "";
+            var r = (Dictionary<string, object>)Call("backtranslate", p);
+            var res = new BackResult
+            {
+                Text = (string)r["text"],
+                FromSource = r.ContainsKey("fromSource") ? Int(r["fromSource"]) : 0,
+                Lines = r.ContainsKey("lines") ? Int(r["lines"]) : 0,
+            };
+            if (r.ContainsKey("review") && r["review"] is List<object> rv)
+                foreach (Dictionary<string, object> x in rv)
+                    res.Reviews.Add(new BackReview
+                    {
+                        Cells = (string)x["cells"], Text = (string)x["text"], Alternative = (string)x["alternative"],
+                        English = x["english"] is bool b && b,
+                    });
+            return res;
+        }
+
+        /// <summary>Remembers how a word in braille is read back (e.g. ⠛⠙ → "good").</summary>
+        public void AddBackRule(string cells, string text, string table)
+        {
+            Call("rules.addBack", new Dictionary<string, object> { { "cells", cells }, { "text", text }, { "table", table ?? "th-g1.utb" } });
         }
 
         /// <summary>

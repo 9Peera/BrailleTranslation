@@ -95,6 +95,19 @@ def describe_table(table, thai=True, thai_table_for_others="th-g1.utb"):
 	return "%s %s" % (lang[k], grade[k])
 
 
+def back_review_text(reviews, thai=True):
+	"""The words of a read-back file that read both as Thai and as English, as a section after the text."""
+	if not reviews:
+		return ""
+	if thai:
+		head = "\n\nคำที่อ่านได้ทั้งไทยและอังกฤษ %d คำ (โปรแกรมเลือกให้จากคำรอบข้าง):" % len(reviews)
+		items = ["%s (หรือ %s)" % (r["text"], r["alternative"]) for r in reviews]
+	else:
+		head = "\n\nWords that read both as Thai and as English: %d (chosen from the words around them):" % len(reviews)
+		items = ["%s (or %s)" % (r["text"], r["alternative"]) for r in reviews]
+	return head + "\n" + "\n".join(items)
+
+
 def next_preset(table):
 	"""The next quick-switch choice after table (wraps; an unlisted table goes to the first)."""
 	i = PRESETS.index(table) if table in PRESETS else -1

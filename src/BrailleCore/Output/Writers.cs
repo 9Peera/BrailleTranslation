@@ -54,7 +54,9 @@ public static class BrailleWriters
     }
 
     /// <summary>PEF 1.0 (Portable Embosser Format) — one volume, single-sided.</summary>
-    public static string ToPef(BrailleDocument doc, string title, string language = "th", bool duplex = false)
+    /// <param name="source">The print text of the lines (<see cref="SourceMap.Build"/>), kept in the metadata so
+    /// Thai Braille Studio can read the file back exactly; other programs ignore it.</param>
+    public static string ToPef(BrailleDocument doc, string title, string language = "th", bool duplex = false, string? source = null)
     {
         const string ns = "http://www.daisy.org/ns/2008/pef";
         const string dc = "http://purl.org/dc/elements/1.1/";
@@ -74,6 +76,7 @@ public static class BrailleWriters
             w.WriteElementString("language", dc, language);
             w.WriteElementString("date", dc, DateTime.UtcNow.ToString("yyyy-MM-dd"));
             w.WriteElementString("creator", dc, "ThaiBraille Studio (BrailleCore)");
+            if (source is not null) w.WriteElementString("tbs", "source", SourceMap.PefNamespace, source);
             w.WriteEndElement(); w.WriteEndElement();
             w.WriteStartElement("body", ns);
             w.WriteStartElement("volume", ns);
