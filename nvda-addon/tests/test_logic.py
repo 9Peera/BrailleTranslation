@@ -299,6 +299,28 @@ def back_review_section():
 	assert "good" in m.back_review_text([{"text": "กด", "alternative": "good"}], thai=False)
 
 
+@test
+def flexible_page_layout():
+	from thaiBrailleStudio import logic as m
+	# A4 holds 32 × 28; a 30-cell text placed left leaves 2 cells on the right, placed right the reverse
+	f = m.page_fit("a4", 30, 0, "Left", "Paper")
+	assert (f["left"], f["right"], f["cells"]) == (0, 2, 30), f
+	f = m.page_fit("a4", 30, 0, "Right", "Paper")
+	assert (f["left"], f["right"]) == (2, 0), f
+	# moving the top margin up gives the room to the bottom, the text keeps its lines
+	f = m.page_fit("a4", 0, 26, "Paper", "Custom", 0, 0)
+	assert (f["top"], f["bottom"], f["lines"]) == (0, 2, 26), f
+	f = m.page_fit("a4", 0, 26, "Paper", "Custom", 0, 9)
+	assert (f["top"], f["bottom"]) == (2, 0), f        # a margin larger than the room is held to it
+	# the paper default: balanced margins; too large is reduced
+	t, b, l, r = m.PAPERS[0][3]
+	f = m.page_fit("a4")
+	assert (f["top"], f["bottom"], f["left"], f["right"]) == (t, b, l, r)
+	f = m.page_fit("a4", 99, 0)
+	assert f["cells"] == 32 and f["clamped"] and f["left"] == 0 and f["right"] == 0
+	assert "ขอบซ้าย 0 ขวา 0" in m.describe_fit(f)
+
+
 def source_msgids():
 	ids = set()
 	for name in os.listdir(PKG_DIR):

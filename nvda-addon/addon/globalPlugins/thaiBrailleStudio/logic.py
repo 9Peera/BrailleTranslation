@@ -95,6 +95,66 @@ def describe_table(table, thai=True, thai_table_for_others="th-g1.utb"):
 	return "%s %s" % (lang[k], grade[k])
 
 
+# ---- flexible page layout: the text sits left/centre/right (top/centre/bottom) or at a chosen margin, and the
+# margin on the other side takes the rest of what the paper holds. Same rule as PageFit in Word/Studio.
+H_ALIGNS = (
+	("Paper", "ขอบซ้ายตามกระดาษ ที่เหลือไปอยู่ขอบขวา (ค่าเริ่มต้น)", "the paper's left margin, the rest to the right (default)"),
+	("Centre", "กึ่งกลาง", "centred"),
+	("Left", "ชิดซ้าย (ที่เหลือไปอยู่ขอบขวา)", "left (the rest goes to the right margin)"),
+	("Right", "ชิดขวา (ที่เหลือไปอยู่ขอบซ้าย)", "right (the rest goes to the left margin)"),
+	("Custom", "กำหนดขอบซ้ายเอง (ที่เหลือไปอยู่ขอบขวา)", "chosen left margin (the rest goes to the right)"),
+)
+V_ALIGNS = (
+	("Paper", "ขอบบนตามกระดาษ ที่เหลือไปอยู่ขอบล่าง (ค่าเริ่มต้น)", "the paper's top margin, the rest to the bottom (default)"),
+	("Centre", "กึ่งกลาง", "centred"),
+	("Top", "ชิดบน (ที่เหลือไปอยู่ขอบล่าง)", "top (the rest goes to the bottom margin)"),
+	("Bottom", "ชิดล่าง (ที่เหลือไปอยู่ขอบบน)", "bottom (the rest goes to the top margin)"),
+	("Custom", "กำหนดขอบบนเอง (ที่เหลือไปอยู่ขอบล่าง)", "chosen top margin (the rest goes to the bottom)"),
+)
+
+
+def _place(capacity, size, align, custom, nice_a, nice_size, binding):
+	extra = max(0, capacity - size)
+	if align in ("Left", "Top"):
+		a = 0
+	elif align in ("Right", "Bottom"):
+		a = extra
+	elif align == "Centre":
+		a = (extra + 1) // 2
+	elif align == "Custom":
+		a = max(0, min(extra, custom))
+	else:
+		# the paper's own left (top) margin, binding side included for booklets; the other side takes the rest
+		a = min(extra, nice_a)
+	return a, extra - a
+
+
+def page_fit(paper_id, width=0, lines=0, h_align="Paper", v_align="Paper", left=0, top=0):
+	"""The page as laid out: {cells, lines, left, right, top, bottom, paperCells, paperLines, clamped}."""
+	p = next((x for x in PAPERS if x[0] == paper_id), PAPERS[0])
+	t, b, l, r = p[3]
+	cells_cap, lines_cap, booklet = p[4]
+	def_w, def_h = cells_cap - l - r, lines_cap - t - b
+	w = width if width > 0 else def_w
+	h = lines if lines > 0 else def_h
+	clamped = w > cells_cap or h > lines_cap
+	w, h = max(1, min(w, cells_cap)), max(1, min(h, lines_cap))
+	a, c = _place(cells_cap, w, h_align, left, l, def_w, booklet)
+	tt, bb = _place(lines_cap, h, v_align, top, t, def_h, False)
+	return {"cells": w, "lines": h, "left": a, "right": c, "top": tt, "bottom": bb,
+		"paperCells": cells_cap, "paperLines": lines_cap, "clamped": clamped}
+
+
+def describe_fit(f, thai=True):
+	if thai:
+		s = "ข้อความ %d ตัวอักษร × %d บรรทัด · ขอบซ้าย %d ขวา %d · ขอบบน %d ล่าง %d · กระดาษพิมพ์ได้ %d × %d" % (
+			f["cells"], f["lines"], f["left"], f["right"], f["top"], f["bottom"], f["paperCells"], f["paperLines"])
+		return s + (" — ขนาดที่ตั้งไว้เกินกระดาษ จึงลดให้พอดี" if f["clamped"] else "")
+	s = "text %d × %d · margins left %d right %d top %d bottom %d · paper holds %d × %d" % (
+		f["cells"], f["lines"], f["left"], f["right"], f["top"], f["bottom"], f["paperCells"], f["paperLines"])
+	return s + (" — the size was larger than the paper and was reduced" if f["clamped"] else "")
+
+
 def back_review_text(reviews, thai=True):
 	"""The words of a read-back file that read both as Thai and as English, as a section after the text."""
 	if not reviews:
@@ -134,7 +194,7 @@ def nice_margins(w, h, cells, lines, booklet):
 # BrailleProfile.Papers in the translator (page size in mm, cells × lines that fit).
 _IN = 25.4
 _P, _L, _B = ("แนวตั้ง", "portrait"), ("แนวนอน", "landscape"), ("บุ๊กเล็ต (แผ่นแนวนอน พับครึ่ง)", "booklet (landscape sheet folded in half)")
-PAPERS = tuple((pid, "%s — %s" % (th, o[0]), "%s — %s" % (en, o[1]), nice_margins(w, h, c, l, o is _B)) for pid, th, en, o, w, h, c, l in (
+PAPERS = tuple((pid, "%s — %s" % (th, o[0]), "%s — %s" % (en, o[1]), nice_margins(w, h, c, l, o is _B), (c, l, o is _B)) for pid, th, en, o, w, h, c, l in (
 	("a4", "A4 (210 × 297 มม.)", "A4 (210 × 297 mm)", _P, 210, 297, 32, 28),
 	("a4-landscape", "A4 (297 × 210 มม.)", "A4 (297 × 210 mm)", _L, 297, 210, 46, 19),
 	("a3", "A3 (297 × 420 มม.)", "A3 (297 × 420 mm)", _P, 297, 420, 46, 41),

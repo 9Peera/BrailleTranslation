@@ -38,12 +38,15 @@ public static class BrailleWriters
     }
 
     /// <summary>BRF (Braille ASCII) with CRLF line ends and form feeds between pages, as embossers expect.</summary>
-    public static string ToBrf(BrailleDocument doc)
+    public static string ToBrf(BrailleDocument doc) => ToBrf(doc, 0, doc.Pages.Count);
+
+    /// <summary>BRF of <paramref name="count"/> pages from <paramref name="first"/> (one volume of a book).</summary>
+    public static string ToBrf(BrailleDocument doc, int first, int count)
     {
         var sb = new StringBuilder();
-        for (int p = 0; p < doc.Pages.Count; p++)
+        for (int p = first; p < Math.Min(doc.Pages.Count, first + count); p++)
         {
-            if (p > 0) sb.Append('\f');
+            if (p > first) sb.Append('\f');
             foreach (var line in doc.Pages[p].Lines)
             {
                 foreach (var c in line.ToString().TrimEnd('⠀')) sb.Append(BrailleAscii.FromCell(c));
@@ -53,7 +56,7 @@ public static class BrailleWriters
         return sb.ToString();
     }
 
-    /// <summary>PEF 1.0 (Portable Embosser Format) — one volume, single-sided.</summary>
+    /// <summary>PEF 1.0 (Portable Embosser Format): one PEF volume per volume of the book.</summary>
     /// <param name="source">The print text of the lines (<see cref="SourceMap.Build"/>), kept in the metadata so
     /// Thai Braille Studio can read the file back exactly; other programs ignore it.</param>
     public static string ToPef(BrailleDocument doc, string title, string language = "th", bool duplex = false, string? source = null)
@@ -79,19 +82,24 @@ public static class BrailleWriters
             if (source is not null) w.WriteElementString("tbs", "source", SourceMap.PefNamespace, source);
             w.WriteEndElement(); w.WriteEndElement();
             w.WriteStartElement("body", ns);
-            w.WriteStartElement("volume", ns);
-            w.WriteAttributeString("cols", doc.CellsPerLine.ToString());
-            w.WriteAttributeString("rows", doc.LinesPerPage.ToString());
-            w.WriteAttributeString("rowgap", "0");
-            w.WriteAttributeString("duplex", duplex ? "true" : "false");
-            w.WriteStartElement("section", ns);
-            foreach (var page in doc.Pages)
+            var volumes = doc.Volumes.Count > 0 ? doc.Volumes : new List<VolumeInfo> { new(1, 0, doc.Pages.Count, 1, 1, null, null) };
+            foreach (var v in volumes)
             {
-                w.WriteStartElement("page", ns);
-                foreach (var line in page.Lines) w.WriteElementString("row", ns, line.ToString().TrimEnd('⠀'));
-                w.WriteEndElement();
+                w.WriteStartElement("volume", ns);
+                w.WriteAttributeString("cols", doc.CellsPerLine.ToString());
+                w.WriteAttributeString("rows", doc.LinesPerPage.ToString());
+                w.WriteAttributeString("rowgap", "0");
+                w.WriteAttributeString("duplex", duplex ? "true" : "false");
+                w.WriteStartElement("section", ns);
+                foreach (var page in doc.Pages.Skip(v.FirstPage).Take(v.PageCount))
+                {
+                    w.WriteStartElement("page", ns);
+                    foreach (var line in page.Lines) w.WriteElementString("row", ns, line.ToString().TrimEnd('⠀'));
+                    w.WriteEndElement();
+                }
+                w.WriteEndElement(); w.WriteEndElement();
             }
-            w.WriteEndElement(); w.WriteEndElement(); w.WriteEndElement();
+            w.WriteEndElement();
             w.WriteEndElement();
         }
         return Encoding.UTF8.GetString(ms.ToArray());

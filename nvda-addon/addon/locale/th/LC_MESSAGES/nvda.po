@@ -225,14 +225,8 @@ msgstr "ขอ API key (playground.opentyphoon.ai)"
 msgid "Top margin (lines)"
 msgstr "ระยะขอบบน (บรรทัด)"
 
-msgid "Bottom margin (lines)"
-msgstr "ระยะขอบล่าง (บรรทัด)"
-
 msgid "Left margin (characters)"
 msgstr "ระยะขอบซ้าย (ตัวอักษร)"
-
-msgid "Right margin (characters)"
-msgstr "ระยะขอบขวา (ตัวอักษร)"
 
 msgid "Print page &references"
 msgstr "ตำแหน่งหน้าอ้างอิงตาดี (&R)"
@@ -380,3 +374,12 @@ msgstr "สลับไปการแปลชุดถัดไปที่ใ
 
 msgid "Translation: %s"
 msgstr "การแปล: %s"
+
+msgid "Text position across the page"
+msgstr "ตำแหน่งข้อความแนวนอน"
+
+msgid "Text position down the page"
+msgstr "ตำแหน่งข้อความแนวตั้ง"
+
+msgid "Page layout"
+msgstr "การจัดหน้า"

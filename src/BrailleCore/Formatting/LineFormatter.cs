@@ -12,7 +12,11 @@ public sealed record PrintPageMark(int At, string Label, bool Header = false)
     public IReadOnlyList<string>? Graphic { get; init; }
     /// <summary>How many of <see cref="Graphic"/>'s lines are the caption.</summary>
     public int CaptionLines { get; init; }
+    /// <summary>[[หน้าใหม่]] / [[เล่มใหม่]]: the text after it starts a new braille page / volume.</summary>
+    public BreakKind Break { get; init; }
 }
+
+public enum BreakKind { None, Page, Volume }
 
 /// <summary>Maps a run of cells on a line back to the source text (for routing keys and cursor sync).</summary>
 public sealed record CellSpan(int CellStart, int CellLength, int SourceStart, int SourceLength, ReviewFlag Flags, long? RuleId);
@@ -36,6 +40,10 @@ public sealed class BrailleLine
     /// <summary>A line of a tactile graphic or its caption; lines of one graphic share a group number (kept on one page).</summary>
     public int GraphicGroup { get; set; }
     public bool IsGraphic => GraphicGroup > 0;
+    /// <summary>The line starts a new braille page ([[หน้าใหม่]]) or a new volume ([[เล่มใหม่]]).</summary>
+    public BreakKind BreakBefore { get; set; }
+    /// <summary>A word was cut where it has no syllable break (to check before printing).</summary>
+    public bool HardSplit { get; set; }
     public List<CellSpan> Spans { get; } = new();
     public int Length => Cells.Length;
     public override string ToString() => Cells.ToString();
@@ -48,7 +56,17 @@ public sealed class BraillePage
 {
     public List<BrailleLine> Lines { get; } = new();
     public int Number { get; set; }
+    /// <summary>Volume (1, 2 …) of a book.</summary>
+    public int Volume { get; set; } = 1;
+    /// <summary>A preliminary page (cover, contents, notes), numbered "ก1", "ก2"…</summary>
+    public bool Prelim { get; set; }
+    /// <summary>The page number as shown ("12", "ก2"; "" for a cover).</summary>
+    public string Label { get; set; } = "";
+    internal int StartLine { get; set; }
 }
+
+/// <summary>A volume of a book: its pages in <see cref="BrailleDocument.Pages"/> and the numbers it covers.</summary>
+public sealed record VolumeInfo(int Number, int FirstPage, int PageCount, int FirstBraille, int LastBraille, string? FirstPrint, string? LastPrint);
 
 public sealed class BrailleDocument
 {
@@ -59,6 +77,9 @@ public sealed class BrailleDocument
     public int HardSplits { get; set; }
 
     public IEnumerable<BrailleLine> AllLines => Pages.SelectMany(p => p.Lines);
+
+    /// <summary>Volumes (one when the text is not split).</summary>
+    public List<VolumeInfo> Volumes { get; } = new();
 
     /// <summary>Lines as Unicode braille; with marks, cells of flagged words get dots 7–8 (display/preview only).</summary>
     public IEnumerable<string> Render(bool reviewMarks = false)
@@ -80,7 +101,7 @@ public sealed class BrailleDocument
 /// (never inside a word). A word longer than a line is split at a syllable boundary; only if none exists
 /// is it cut at the line edge (counted in HardSplits for review).
 /// </summary>
-public sealed class LineFormatter
+public sealed partial class LineFormatter
 {
     private readonly BrailleProfile _p;
     public LineFormatter(BrailleProfile profile) => _p = profile;
@@ -93,6 +114,7 @@ public sealed class LineFormatter
         public string? PrintPage;
         public bool HeaderMark;
         public PrintPageMark? Graphic;
+        public BreakKind Break;
     }
 
     private string? _printLabel;
@@ -121,9 +143,10 @@ public sealed class LineFormatter
         _runover = 0;
         _printCells = printNumberCells ?? (l => l);
         _graphics = 0;
+        _numberCells = pageNumberCells;
         var marks = (printMarks ?? Array.Empty<PrintPageMark>())
-            .Where(m => m.Header || m.Graphic is not null || _p.PrintPages != PrintPagePosition.None).OrderBy(m => m.At).ToList();
-        bool printMarksUsed = marks.Any(m => !m.Header && m.Graphic is null);
+            .Where(m => m.Header || m.Graphic is not null || m.Break != BreakKind.None || _p.PrintPages != PrintPagePosition.None).OrderBy(m => m.At).ToList();
+        bool printMarksUsed = marks.Any(m => !m.Header && m.Graphic is null && m.Break == BreakKind.None);
         var doc = new BrailleDocument { CellsPerLine = _p.CellsPerLine, LinesPerPage = _p.LinesPerPage };
         var lines = new List<BrailleLine>();
         BrailleLine line = StartParagraph(lines);
@@ -131,6 +154,7 @@ public sealed class LineFormatter
         foreach (var (unit, isSpace, isNewline) in Units(tokens, marks))
         {
             if (unit.Graphic is not null) { line = InsertGraphic(lines, line, unit.Graphic); continue; }
+            if (unit.Break != BreakKind.None) { line = BreakLine(lines, line, unit.Break); continue; }
             if (unit.PrintPage is not null)
             {
                 if (unit.HeaderMark) { _header = unit.PrintPage.Length == 0 ? null : unit.PrintPage; if (IsLineEmpty(line)) line.Header = _header; }
@@ -164,6 +188,7 @@ public sealed class LineFormatter
                     if (!IsLineEmpty(line)) { line = NewLine(lines, _runover); continue; }
                     cut = Math.Max(pos + 1, limit);
                     doc.HardSplits++;
+                    line.HardSplit = true;
                 }
                 else doc.LongWordSplits++;
                 Append(line, unit, pos, cut - pos);
@@ -175,13 +200,39 @@ public sealed class LineFormatter
 
         // Drop trailing blank lines (and a print page change with nothing after it), centre headings, then paginate.
         while (lines.Count > 0 && (IsLineEmpty(lines[^1]) || lines[^1].IsPrintPage)) lines.RemoveAt(lines.Count - 1);
+        // a page / volume break on a line that stays empty moves to the next line with text
+        for (int i = 0; i < lines.Count; i++)
+            if (lines[i].BreakBefore != BreakKind.None && IsLineEmpty(lines[i]) && !lines[i].Fixed)
+            {
+                int j = i + 1;
+                while (j < lines.Count && IsLineEmpty(lines[j])) j++;
+                if (j < lines.Count && lines[j].BreakBefore < lines[i].BreakBefore) lines[j].BreakBefore = lines[i].BreakBefore;
+            }
         lines.RemoveAll(l => IsLineEmpty(l) && !l.Fixed);
         foreach (var l in lines.Where(l => l.Paragraph >= 0 && Style(l.Paragraph) == ParagraphStyle.Heading1)) Centre(l);
-        Paginate(doc, lines, pageNumberCells, corner: printMarksUsed && _p.PrintPages is PrintPagePosition.TopCorner or PrintPagePosition.Both);
+        bool corner = printMarksUsed && _p.PrintPages is PrintPagePosition.TopCorner or PrintPagePosition.Both;
+        if (_p.Book.Enabled || lines.Any(l => l.BreakBefore == BreakKind.Volume)) Book(doc, lines, pageNumberCells, corner);
+        else
+        {
+            doc.Pages.AddRange(Paginate(lines, pageNumberCells, corner, 1));
+            AddVolume(doc, 1, 0);
+        }
         return doc;
     }
 
+    /// <summary>[[หน้าใหม่]] / [[เล่มใหม่]]: the text goes on in a new line that starts a new page / volume.</summary>
+    private BrailleLine BreakLine(List<BrailleLine> lines, BrailleLine line, BreakKind kind)
+    {
+        int keepIndent = IsLineEmpty(line) ? line.Length : _runover;
+        if (IsLineEmpty(line)) lines.Remove(line);
+        var next = new BrailleLine { Paragraph = _para, PrintPage = _printLabel, Header = _header, BreakBefore = kind };
+        if (keepIndent > 0) next.Cells.Append(BrailleCells.Blank, Math.Min(keepIndent, _p.CellsPerLine - 1));
+        lines.Add(next);
+        return next;
+    }
+
     private int _graphics;
+    private Func<int, string>? _numberCells;
 
     /// <summary>A tactile graphic on lines of its own (caption first), then the text goes on in a new line.</summary>
     private BrailleLine InsertGraphic(List<BrailleLine> lines, BrailleLine line, PrintPageMark g)
@@ -225,17 +276,19 @@ public sealed class LineFormatter
         return l;
     }
 
-    private void Paginate(BrailleDocument doc, List<BrailleLine> lines, Func<int, string>? numberCells, bool corner)
+    /// <summary>Pages for <paramref name="lines"/>, numbered from <paramref name="first"/>.</summary>
+    private List<BraillePage> Paginate(List<BrailleLine> lines, Func<int, string>? numberCells, bool corner, int firstNumber)
     {
+        var pages = new List<BraillePage>();
         int W = _p.CellsPerLine;
         bool numbered = _p.PageNumbers != PageNumberPosition.None && numberCells is not null && _p.LinesPerPage > 1;
         bool numTop = numbered && _p.PageNumbers is PageNumberPosition.TopRight or PageNumberPosition.TopLeft;
         bool bottom = numbered && _p.PageNumbers == PageNumberPosition.BottomRight;
         bool anyHeader = _headerLines is not null && (!string.IsNullOrEmpty(_p.RunningHead) || lines.Any(l => l.Header is not null));
-        int k = 0, n = 1;
-        while (k < lines.Count || doc.Pages.Count == 0)
+        int k = 0, n = firstNumber;
+        while (k < lines.Count || pages.Count == 0)
         {
-            var page = new BraillePage { Number = n };
+            var page = new BraillePage { Number = n, Label = n.ToString(System.Globalization.CultureInfo.InvariantCulture), StartLine = k };
             // A blank layout line is pointless at the top of a page; so is a print page change line when the
             // corner already shows the print page.
             while (k < lines.Count && ((lines[k].Fixed && IsLineEmpty(lines[k])) || (corner && lines[k].IsPrintPage))) k++;
@@ -248,8 +301,8 @@ public sealed class LineFormatter
             bool brailleLeft = numTop && _p.PageNumbers == PageNumberPosition.TopLeft;
             string left = brailleLeft ? braille : (numTop ? print : "");
             string right = brailleLeft ? print : (numTop ? braille : print);
-            string? headText = anyHeader && (n > 1 || _p.RunningHeadFirstPage) ? (firstLine?.Header ?? (k >= lines.Count ? null : _header)) : null;
-            if (firstLine is null && n == 1) headText = _p.RunningHeadFirstPage ? _p.RunningHead : null;
+            string? headText = anyHeader && (n > firstNumber || firstNumber > 1 || _p.RunningHeadFirstPage) ? (firstLine?.Header ?? (k >= lines.Count ? null : _header)) : null;
+            if (firstLine is null && n == firstNumber) headText = _p.RunningHeadFirstPage ? _p.RunningHead : null;
             var head = new List<BrailleLine>();
             bool top = numTop || (corner && _p.LinesPerPage > 2) || headText is not null;
             if (top)
@@ -278,6 +331,9 @@ public sealed class LineFormatter
             int body = Math.Max(1, _p.LinesPerPage - head.Count - (bottom ? 1 : 0));
 
             var bodyLines = lines.Skip(k).Take(body).ToList();
+            // [[หน้าใหม่]] / [[เล่มใหม่]]: the page ends before the line that breaks
+            int brk = bodyLines.FindIndex(1, l => l.BreakBefore != BreakKind.None);
+            if (brk > 0) bodyLines = bodyLines.Take(brk).ToList();
             bool more = k + bodyLines.Count < lines.Count;
             // A print page change line is never the last line of a braille page: it moves to the next page.
             if (more && bodyLines.Count > 1 && bodyLines[^1].IsPrintPage) bodyLines.RemoveAt(bodyLines.Count - 1);
@@ -309,10 +365,11 @@ public sealed class LineFormatter
                 while (page.Lines.Count < _p.LinesPerPage - 1) page.Lines.Add(new BrailleLine { Fixed = true });
                 page.Lines.Add(num);
             }
-            doc.Pages.Add(page);
+            pages.Add(page);
             n++;
             if (lines.Count == 0) break;
         }
+        return pages;
     }
 
     private bool IsHeadingLine(BrailleLine l) => l.Paragraph >= 0 && !IsLineEmpty(l) && IsHeading(Style(l.Paragraph));
@@ -337,7 +394,8 @@ public sealed class LineFormatter
     {
         var style = Style(_para);
         // A blank line before a heading (never between paragraphs).
-        if (IsHeading(style) && lines.Any(l => !IsLineEmpty(l)))
+        var carried = lines.Count > 0 && IsLineEmpty(lines[^1]) && !lines[^1].Fixed ? lines[^1].BreakBefore : BreakKind.None;
+        if (IsHeading(style) && lines.Any(l => !IsLineEmpty(l)) && carried == BreakKind.None)
         {
             if (lines.Count > 0 && IsLineEmpty(lines[^1]) && !lines[^1].Fixed) lines.RemoveAt(lines.Count - 1);
             if (!(lines.Count > 0 && lines[^1].Fixed && IsLineEmpty(lines[^1]))) lines.Add(new BrailleLine { Fixed = true, Header = _header });
@@ -362,9 +420,11 @@ public sealed class LineFormatter
 
     private BrailleLine NewLine(List<BrailleLine> lines, int indent)
     {
-        // Reuse an empty last line instead of stacking blank lines (layout blank lines are kept).
-        if (lines.Count > 0 && IsLineEmpty(lines[^1]) && !lines[^1].Fixed) lines.RemoveAt(lines.Count - 1);
-        var l = new BrailleLine { Paragraph = _para, PrintPage = _printLabel, Header = _header };
+        // Reuse an empty last line instead of stacking blank lines (layout blank lines are kept); a page or volume
+        // break it carries goes on to the new line.
+        var carry = BreakKind.None;
+        if (lines.Count > 0 && IsLineEmpty(lines[^1]) && !lines[^1].Fixed) { carry = lines[^1].BreakBefore; lines.RemoveAt(lines.Count - 1); }
+        var l = new BrailleLine { Paragraph = _para, PrintPage = _printLabel, Header = _header, BreakBefore = carry };
         if (indent > 0) l.Cells.Append(BrailleCells.Blank, Math.Min(indent, _p.CellsPerLine - 1));
         lines.Add(l);
         return l;
@@ -428,5 +488,6 @@ public sealed class LineFormatter
     }
 
     private static Unit MarkUnit(PrintPageMark m) =>
-        m.Graphic is not null ? new Unit { Graphic = m } : new Unit { PrintPage = m.Label, HeaderMark = m.Header };
+        m.Break != BreakKind.None ? new Unit { Break = m.Break }
+        : m.Graphic is not null ? new Unit { Graphic = m } : new Unit { PrintPage = m.Label, HeaderMark = m.Header };
 }

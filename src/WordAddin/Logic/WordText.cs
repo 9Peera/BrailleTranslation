@@ -130,6 +130,8 @@ namespace ThaiBraille.WordAddin.Logic
                 case "FormatJoined": return "รวมบรรทัดเป็นย่อหน้าเดียว (F4 แก้)";
                 case "FormatHeading": return "โปรแกรมเดาว่าเป็นหัวเรื่อง (F4 แก้)";
                 case "FormatList": return "โปรแกรมเดาว่าเป็นรายการข้อ (F4 แก้)";
+                case "CheckHardSplit": case "CheckUndefined": case "CheckPrintPage": case "CheckGraphic":
+                case "CheckVolume": case "CheckContents": case "CheckWidth": return "ตรวจก่อนพิมพ์";
                 default: return flag;
             }
         }

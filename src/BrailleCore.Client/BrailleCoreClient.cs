@@ -39,6 +39,8 @@ namespace ThaiBraille.Client
         public List<KeyValuePair<string, string>> FormatOverrides;
         public string RunningHead;          // หัวกระดาษ (null = none)
         public bool RunningHeadFirstPage;
+        /// <summary>Book production (cover, contents, volumes): the service's "book" object, or null.</summary>
+        public Dictionary<string, object> Book;
         /// <summary>Thai table for Thai words when <see cref="Table"/> is another language (null = th-g1.utb).</summary>
         public string ThaiTable;
         /// <summary>Script (lao, khmer, myanmar, han, kana, hangul) → table for text in that script.</summary>
@@ -66,6 +68,7 @@ namespace ThaiBraille.Client
             if (!string.IsNullOrWhiteSpace(RunningHead)) d["runningHead"] = RunningHead.Trim();
             if (RunningHeadFirstPage) d["runningHeadFirstPage"] = true;
             if (!string.IsNullOrEmpty(ThaiTable)) d["thaiTable"] = ThaiTable;
+            if (Book != null) d["book"] = Book;
             if (LanguageTables != null && LanguageTables.Count > 0)
                 d["languageTables"] = LanguageTables.ToDictionary(kv => kv.Key, kv => (object)kv.Value);
             return d;
@@ -123,6 +126,10 @@ namespace ThaiBraille.Client
     public sealed class BraillePage
     {
         public int Number;
+        /// <summary>The number as shown ("12", "ก2"; "" on a cover), the volume, and whether it is a preliminary page.</summary>
+        public string Label;
+        public int Volume = 1;
+        public bool Prelim;
         public List<BrailleLine> Lines = new List<BrailleLine>();
     }
 
@@ -172,6 +179,16 @@ namespace ThaiBraille.Client
         public string Unicode, Brf, Pef;
         /// <summary>The print text of each line, saved beside a BRF as file.brf.tbs (exact reading back).</summary>
         public string Source;
+        /// <summary>Volumes of a book (one for an ordinary document); each with its own BRF when there are several.</summary>
+        public List<VolumeInfo> Volumes = new List<VolumeInfo>();
+        /// <summary>Things to look at before printing (review items of kind "check").</summary>
+        public List<ReviewItem> Checks { get { return Review.Where(r => r.Kind == "check").ToList(); } }
+    }
+
+    public sealed class VolumeInfo
+    {
+        public int Number, FirstPage, Pages, FirstBraille, LastBraille;
+        public string FirstPrint, LastPrint, Brf;
     }
 
     public sealed class BrailleCoreClient : IDisposable
@@ -260,17 +277,26 @@ namespace ThaiBraille.Client
         /// <param name="docRules">Document-level corrections stored with the document (CorrectionRule JSON objects).</param>
         /// <param name="outputs">Any of "unicode", "brf", "pef".</param>
         public TranslateResult Translate(string text, BrailleProfileOptions profile = null,
-            IEnumerable<Dictionary<string, object>> docRules = null, IEnumerable<string> outputs = null, string title = null)
+            IEnumerable<Dictionary<string, object>> docRules = null, IEnumerable<string> outputs = null, string title = null,
+            IEnumerable<string> styles = null)
         {
             var p = new Dictionary<string, object> { { "text", text }, { "profile", (profile ?? new BrailleProfileOptions()).ToJson() } };
             if (docRules != null) p["docRules"] = docRules.Cast<object>().ToList();
             if (outputs != null) p["outputs"] = outputs.Cast<object>().ToList();
             if (title != null) p["title"] = title;
+            // one paragraph style per line (Word heading / list / quote styles); null = the translator guesses
+            if (styles != null) p["styles"] = styles.Cast<object>().ToList();
             var r = (Dictionary<string, object>)Call("translate", p);
             var res = new TranslateResult();
             foreach (Dictionary<string, object> pg in (List<object>)r["pages"])
             {
-                var page = new BraillePage { Number = Int(pg["number"]) };
+                var page = new BraillePage
+                {
+                    Number = Int(pg["number"]),
+                    Label = pg.ContainsKey("label") ? pg["label"] as string : null,
+                    Volume = pg.ContainsKey("volume") && pg["volume"] != null ? Int(pg["volume"]) : 1,
+                    Prelim = pg.ContainsKey("prelim") && pg["prelim"] is bool pb && pb,
+                };
                 foreach (Dictionary<string, object> ln in (List<object>)pg["lines"])
                 {
                     var line = new BrailleLine { Cells = (string)ln["cells"], IsPageNumber = ln.ContainsKey("pageNumber") && ln["pageNumber"] is bool && (bool)ln["pageNumber"],
@@ -299,6 +325,14 @@ namespace ThaiBraille.Client
                 foreach (var kv in (Dictionary<string, object>)fs) res.FormatStats[kv.Key] = Int(kv.Value);
             res.Unicode = r["unicode"] as string; res.Brf = r["brf"] as string; res.Pef = r["pef"] as string;
             res.Source = r.ContainsKey("tbs") ? r["tbs"] as string : null;
+            if (r.ContainsKey("volumes") && r["volumes"] is List<object> vols)
+                foreach (Dictionary<string, object> v in vols)
+                    res.Volumes.Add(new VolumeInfo
+                    {
+                        Number = Int(v["number"]), FirstPage = Int(v["firstPage"]), Pages = Int(v["pages"]),
+                        FirstBraille = Int(v["firstBraille"]), LastBraille = Int(v["lastBraille"]),
+                        FirstPrint = v["firstPrint"] as string, LastPrint = v["lastPrint"] as string, Brf = v.ContainsKey("brf") ? v["brf"] as string : null,
+                    });
             return res;
         }
 

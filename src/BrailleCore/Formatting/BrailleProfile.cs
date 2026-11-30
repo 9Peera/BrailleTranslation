@@ -99,6 +99,9 @@ public sealed record BrailleProfile
 
     public string Name { get; init; } = "default";
 
+    /// <summary>Book production: cover page, contents, volumes (หนังสือ). Off by default.</summary>
+    public BookOptions Book { get; init; } = new();
+
     /// <summary>Computes cells/lines from paper size (mm), margins (mm) and cell/line pitch (mm).</summary>
     public static (int Cells, int Lines) FitPaper(double widthMm, double heightMm, double marginMm = 12.7,
         double cellPitchMm = 6.2, double linePitchMm = 10.0) =>
@@ -126,4 +129,33 @@ public sealed record BrailleProfile
         new PaperType("tabloid-booklet", 215.9, 279.4, 33, 26, Booklet: true),
         new PaperType("braille-booklet", 146, 279.4, 22, 26, Booklet: true),
     }.ToDictionary(p => p.Id);
+}
+
+/// <summary>
+/// A braille book: each volume starts with its cover page (title, author, "เล่ม 2 จาก 5", braille and print page
+/// ranges, who produced it) and its contents; volumes split at chapters near <see cref="VolumePages"/>.
+/// Preliminary pages are numbered apart (ก1, ก2…), so the text keeps its own page numbers.
+/// </summary>
+public sealed record BookOptions
+{
+    public bool Cover { get; init; }
+    public bool Contents { get; init; }
+    /// <summary>Heading levels in the contents (1–3).</summary>
+    public int ContentsLevels { get; init; } = 2;
+    /// <summary>Braille pages of text per volume (0 = one volume unless [[เล่มใหม่]] is used).</summary>
+    public int VolumePages { get; init; }
+    /// <summary>Each volume's text starts at page 1 (else the numbers run on through the volumes).</summary>
+    public bool RestartNumbers { get; init; }
+    /// <summary>Prefix of preliminary page numbers (cover, contents, notes).</summary>
+    public string PrelimPrefix { get; init; } = "ก";
+    public string? Title { get; init; }
+    public string? Author { get; init; }
+    public string? Producer { get; init; }
+    public string? Transcriber { get; init; }
+    public string? Proofreader { get; init; }
+    public string? Year { get; init; }
+    /// <summary>Transcriber's notes (หมายเหตุผู้ถอด): a page after the cover of the first volume.</summary>
+    public string? Note { get; init; }
+
+    public bool Enabled => Cover || Contents || VolumePages > 0 || !string.IsNullOrWhiteSpace(Note);
 }

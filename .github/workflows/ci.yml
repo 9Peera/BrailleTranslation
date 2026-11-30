@@ -76,7 +76,7 @@ jobs:
           Copy-Item build/npp-x64/Release/ThaiBrailleStudio.dll "$pkg/npp/x64/"
           Copy-Item build/npp-x86/Release/ThaiBrailleStudio.dll "$pkg/npp/x86/"
           Copy-Item scripts/install.ps1, scripts/install.cmd "$pkg/"
-          Copy-Item docs/word-addin.md, docs/notepad.md, docs/import.md, docs/back-translation.md, docs/typhoon-ocr.md, docs/layout.md, docs/report.md, docs/formatting.md, docs/languages.md, docs/tactile.md "$pkg/docs/"
+          Copy-Item docs/word-addin.md, docs/notepad.md, docs/import.md, docs/back-translation.md, docs/typhoon-ocr.md, docs/layout.md, docs/report.md, docs/formatting.md, docs/languages.md, docs/tactile.md, docs/book.md "$pkg/docs/"
       - name: Notepad++ plugin exports (64-bit and 32-bit)
         shell: pwsh
         run: |

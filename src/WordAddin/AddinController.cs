@@ -46,7 +46,73 @@ namespace ThaiBraille.WordAddin
             };
             try { snap.Folder = (string)doc.Path; } catch { }
             if (snap.Text.Trim().Length == 0) throw new InvalidOperationException("ไม่มีข้อความให้แปล");
+            if (Settings.UseWordStyles)
+                try { snap.Styles = ParagraphStyles(doc, range, snap); } catch { snap.Styles = null; }
             return snap;
+        }
+
+        /// <summary>Heading levels, lists and quotes from Word's paragraph styles (one per line of the text).</summary>
+        private static List<string> ParagraphStyles(dynamic doc, dynamic range, SourceSnapshot snap)
+        {
+            string quote1 = null, quote2 = null, block = null;
+            try { quote1 = (string)doc.Styles[-181].NameLocal; } catch { }   // wdStyleQuote
+            try { quote2 = (string)doc.Styles[-182].NameLocal; } catch { }   // wdStyleIntenseQuote
+            try { block = (string)doc.Styles[-85].NameLocal; } catch { }     // wdStyleBlockQuotation
+            var paras = new List<WordStyles.Para>();
+            foreach (dynamic p in range.Paragraphs)
+            {
+                dynamic r = p.Range;
+                var wp = new WordStyles.Para { Start = (int)r.Start - snap.BaseStart, Outline = (int)p.OutlineLevel };
+                try { wp.ListType = (int)r.ListFormat.ListType; wp.ListLevel = (int)r.ListFormat.ListLevelNumber; } catch { }
+                try
+                {
+                    string name = (string)((dynamic)p.Style).NameLocal;
+                    wp.Quote = name == quote1 || name == quote2 || name == block;
+                }
+                catch { }
+                paras.Add(wp);
+            }
+            return WordStyles.Build(snap.Text, paras);
+        }
+
+        /// <summary>หนังสือ from the ribbon: cover, contents and volumes of the active document.</summary>
+        public void BookSettingsForDocument()
+        {
+            SourceSnapshot snap;
+            try { snap = Capture(); }
+            catch { snap = null; }
+            if (ShowBook(Owner(), snap)) Status("บันทึกการตั้งค่าหนังสือไว้ในเอกสารแล้ว");
+        }
+
+        private const string BookVariable = "ThaiBrailleStudio.Book";
+
+        /// <summary>Word keeps the book settings inside the document (a document variable), so each book has its own.</summary>
+        public override BookSettings LoadBook(SourceSnapshot snap)
+        {
+            if (snap != null && snap.Document != null)
+                try
+                {
+                    dynamic doc = snap.Document;
+                    foreach (dynamic v in doc.Variables)
+                        if ((string)v.Name == BookVariable) return BookSettings.Parse((string)v.Value);
+                    return new BookSettings();
+                }
+                catch { }
+            return base.LoadBook(snap);
+        }
+
+        public override void SaveBook(SourceSnapshot snap, BookSettings book)
+        {
+            if (snap != null && snap.Document != null)
+                try
+                {
+                    dynamic doc = snap.Document;
+                    try { doc.Variables[BookVariable].Delete(); } catch { }
+                    doc.Variables.Add(BookVariable, book.Serialize());
+                    return;
+                }
+                catch { }
+            base.SaveBook(snap, book);
         }
 
         public void TranslateAndPreview()
@@ -242,6 +308,30 @@ namespace ThaiBraille.WordAddin
             check(TactileLogic.Brf(new[] { "⠁⠃", "⠿" }, 1) == "AB\r\n\f=\r\n"
                 && TactileLogic.Marker(@"C:\My Pics\a.png", "แบบ=เส้น", "แผนที่") == "[[ภาพนูน \"C:\\My Pics\\a.png\" แบบ=เส้น แผนที่]]"
                 && TactileLogic.Options("Areas", 100, 1, true) == "แบบ=พื้นที่ เข้ม=100 หนา=1 กลับสี", "tactile graphics: BRF, marker, options");
+            // flexible layout: A4 holds 32 × 28; a 30-cell text left/right, a top margin moved up gives the room to the bottom
+            var a4 = Embossers.FilePapers.First(x => x.Id == "a4");
+            var fl = PageFit.Compute(a4, 30, 0, "Left", "Paper", 0, 0);
+            var fr = PageFit.Compute(a4, 30, 0, "Right", "Paper", 0, 0);
+            var ft = PageFit.Compute(a4, 0, 26, "Paper", "Custom", 0, 0);
+            var fbig = PageFit.Compute(a4, 99, 0, "Paper", "Paper", 0, 0);
+            check(fl.Left == 0 && fl.Right == 2 && fr.Left == 2 && fr.Right == 0 && ft.Top == 0 && ft.Bottom == 2
+                && fbig.Cells == 32 && fbig.Clamped && new AddinSettings().Fit().Left == a4.Left, "flexible page layout (other margin takes the rest)");
+            var book = new BookSettings { Cover = true, Contents = true, VolumePages = 60, Title = "นิทาน\nบรรทัดสอง", Producer = "มูลนิธิ" };
+            var book2 = BookSettings.Parse(book.Serialize());
+            check(book2.Cover && book2.Contents && book2.VolumePages == 60 && book2.Title == book.Title && book2.Producer == "มูลนิธิ"
+                && (bool)book2.ToJson()["cover"], "book settings round trip");
+            var ws = WordStyles.Build("บท\nข้อความ\nข้อ 1\nอ้าง", new[]
+            {
+                new WordStyles.Para { Start = 0, Outline = 1 }, new WordStyles.Para { Start = 3, Outline = 10 },
+                new WordStyles.Para { Start = 11, Outline = 10, ListType = 2, ListLevel = 1 }, new WordStyles.Para { Start = 17, Outline = 10, Quote = true },
+            });
+            check(ws != null && string.Join(",", ws) == "Heading1,Body,List1,Block"
+                && WordStyles.Build("a\nb", new[] { new WordStyles.Para { Start = 0, Outline = 10 } }) == null, "Word styles per line");
+            var vp = Embossers.Find("viewplus-columbia");
+            var dots = DriverPrinter.BrailleDots(new[] { "⠁⠃" }, 10, 20);
+            check(vp.ThroughDriver && !vp.SendsLayout && Embossers.Find("braillo-400-sr").Protocol == "panel"
+                && Embossers.All.Select(m => m.Id).Distinct().Count() == Embossers.All.Length
+                && dots.Count == 3 && Math.Abs(dots[1].X - 16.2f) < 0.01 && Math.Abs(dots[2].Y - 22.5f) < 0.01, "embossers: Braillo, ViewPlus driver dots");
 
             var src = WordText.Normalize("อักษรเบรลล์\rภาษาไทย\a");
             check(src.Length == "อักษรเบรลล์\rภาษาไทย\a".Length, "Word text keeps offsets");

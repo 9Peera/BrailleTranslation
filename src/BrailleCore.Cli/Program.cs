@@ -266,6 +266,13 @@ static class Cli
                 var x => throw new ArgumentException($"--layout {x}: use auto or original"),
             },
             RunningHead = o.Get("--running-head"), RunningHeadFirstPage = o.Has("--running-head-first-page"),
+            Book = new BookOptions
+            {
+                Cover = o.Has("--cover"), Contents = o.Has("--contents"),
+                VolumePages = int.TryParse(o.Get("--volume-pages"), out var vp) ? vp : 0, RestartNumbers = o.Has("--restart-numbers"),
+                Title = o.Get("--book-title"), Author = o.Get("--book-author"), Producer = o.Get("--producer"),
+                Transcriber = o.Get("--transcriber"), Proofreader = o.Get("--proofreader"), Year = o.Get("--year"), Note = o.Get("--note"),
+            },
             MarginTop = o.Int("--margin-top", 0), MarginBottom = o.Int("--margin-bottom", 0),
             MarginLeft = o.Int("--margin-left", 0), MarginRight = o.Int("--margin-right", 0),
         };
@@ -349,6 +356,9 @@ static class Cli
             if (ext == ".brf" && !o.Has("--no-source")) File.WriteAllText(outPath + SourceMap.Extension, SourceMap.Build(r, engine.Profile.Table), new UTF8Encoding(false));
         }
         var d = r.Document;
+        var checks = Proofing.Check(r, engine.Profile);
+        foreach (var c in checks) Console.Error.WriteLine($"   ตรวจ: {c.Message}" + (c.Page.Length > 0 ? $" (หน้า {c.Page})" : ""));
+        if (d.Volumes.Count > 1) Console.Error.WriteLine("   " + string.Join(" | ", d.Volumes.Select(v => $"เล่ม {v.Number}: {v.PageCount} หน้า (หน้า {v.FirstBraille}–{v.LastBraille})")));
         Console.Error.WriteLine($"-- {engine.Profile.Table}, {d.CellsPerLine}x{d.LinesPerPage}: {d.Pages.Count} หน้า, {d.AllLines.Count()} บรรทัด | ตัดคำยาวที่พยางค์ {d.LongWordSplits} | ตัดกลางคำ (ต้องตรวจ) {d.HardSplits} | ต้องตรวจ {r.ReviewItems.Count()} | ใช้คำแก้ {r.AppliedRuleIds.Count}" + (outPath is null ? "" : $" → {outPath}"));
         return 0;
     }
@@ -483,7 +493,7 @@ sealed class Opts
 {
     private readonly Dictionary<string, string?> _named = new();
     public List<string> Positional { get; } = new();
-    private static readonly HashSet<string> Flags = new() { "--space-words", "--review-marks", "--markdown", "--stdio", "--force-ocr", "--offline", "--ocr", "--clear", "--running-head-first-page", "--no-source", "--misses" };
+    private static readonly HashSet<string> Flags = new() { "--space-words", "--review-marks", "--markdown", "--stdio", "--force-ocr", "--offline", "--ocr", "--clear", "--running-head-first-page", "--no-source", "--misses", "--cover", "--contents", "--restart-numbers" };
 
     public static Opts Parse(string[] a)
     {

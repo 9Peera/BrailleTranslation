@@ -129,7 +129,10 @@ namespace ThaiBraille.WordAddin.UI
             _review.Items.Clear();
             foreach (var r in Result.Review) _review.Items.Add(new ReviewEntry(r));
             var parts = new List<string> { string.Format("{0} หน้า {1} บรรทัด", Result.PageCount, Result.LineCount) };
-            if (Result.Review.Count > 0) parts.Add("ต้องตรวจ " + Result.Review.Count + " คำ");
+            int checks = Result.Checks.Count, words = Result.Review.Count - checks;
+            if (words > 0) parts.Add("ต้องตรวจ " + words + " คำ");
+            if (checks > 0) parts.Add("ตรวจก่อนพิมพ์ " + checks + " เรื่อง (F8)");
+            if (Result.Volumes.Count > 1) parts.Add(Result.Volumes.Count + " เล่ม");
             if (Result.HardSplits > 0) parts.Add("ตัดกลางคำ " + Result.HardSplits + " ครั้ง");
             if (Result.AppliedRuleIds.Count > 0) parts.Add("ใช้คำแก้ " + Result.AppliedRuleIds.Count + " ครั้ง");
             var fmt = FormatSummary(Result);

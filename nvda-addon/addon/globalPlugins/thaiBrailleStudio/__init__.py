@@ -45,6 +45,9 @@ CONF_SPEC = {
 	"marginBottom": "integer(default=0, min=0, max=20)",
 	"marginLeft": "integer(default=2, min=0, max=20)",
 	"marginRight": "integer(default=1, min=0, max=20)",
+	# flexible layout: where the text sits; the other margin takes the rest (marginLeft/marginTop when "Custom")
+	"hAlign": "string(default='Paper')",
+	"vAlign": "string(default='Paper')",
 	"spaceWords": "boolean(default=False)",
 	"reviewMarks": "boolean(default=True)",
 	"ocrEngine": "string(default='auto')",
@@ -94,16 +97,18 @@ def set_layout(key: str, kind: str):
 
 def profile_from_config() -> dict:
 	c = conf()
+	fit = logic.page_fit(c["paper"], c["width"], c["lines"], c["hAlign"], c["vAlign"], c["marginLeft"], c["marginTop"])
 	p = {
 		"table": c["table"] if logic.is_known_table(c["table"]) else "th-g1.utb",
 		"thaiTable": c["thaiTable"] if logic.split_thai(c["thaiTable"]) else "th-g1.utb",
 		"paper": c["paper"],
 		"pageNumbers": c["pageNumbers"],
 		"printPages": c["printPages"],
-		"marginTop": c["marginTop"],
-		"marginBottom": c["marginBottom"],
-		"marginLeft": c["marginLeft"],
-		"marginRight": c["marginRight"],
+		# margins from the flexible layout (the text never runs off the paper)
+		"marginTop": fit["top"],
+		"marginBottom": fit["bottom"],
+		"marginLeft": fit["left"],
+		"marginRight": fit["right"],
 		"spaceWords": c["spaceWords"],
 		"reviewMarks": c["reviewMarks"],
 		"format": c["format"] if c["format"] in logic.FORMAT_MODES else "Auto",
