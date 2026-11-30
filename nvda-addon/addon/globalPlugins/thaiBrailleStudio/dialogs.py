@@ -108,8 +108,42 @@ class PreviewDialog(wx.Dialog):
 			ui.message(self.model.position_text(row, col, _thai()))
 		elif key == wx.WXK_F2:
 			self.correct()
+		elif key == wx.WXK_F4:
+			self.layout()
 		else:
 			evt.Skip()
+
+	def layout(self):
+		"""F4: correct the automatic layout of the paragraph at the caret (for this NVDA session)."""
+		from . import set_layout
+		row, col = self.caret()
+		line = self.model.rows[row] if 0 <= row < len(self.model.rows) else None
+		span = self.current_span()
+		if line is None or span is None or line.get("paragraph", -1) < 0:
+			# Translators: F4 away from text.
+			ui.message(_("Put the caret on a line of text first"))
+			return
+		para_key, line_key = logic.layout_keys(self.result, self.doc.text, line, span["start"])
+		names = [k[1] if _thai() else k[2] for k in logic.LAYOUT_KINDS]
+		gui.mainFrame.prePopup()
+		try:
+			# Translators: title and prompt of the layout correction dialog; %s is the start of the paragraph.
+			dlg = wx.SingleChoiceDialog(self, _("Lay out the paragraph “%s” as:") % para_key, _("Paragraph layout"), names)
+			ok = dlg.ShowModal() == wx.ID_OK
+			kind = logic.LAYOUT_KINDS[dlg.GetSelection()][0] if ok else None
+			dlg.Destroy()
+		finally:
+			gui.mainFrame.postPopup()
+		if not kind:
+			return
+		if kind in ("break", "join"):
+			set_layout(line_key, kind)
+		else:
+			set_layout(line_key, "auto")
+			set_layout(para_key, kind)
+		# Translators: after a layout correction.
+		ui.message(_("Layout changed, translating again"))
+		self.plugin.translate(self.doc, self.refresh)
 
 	def on_review_key(self, evt):
 		if evt.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):

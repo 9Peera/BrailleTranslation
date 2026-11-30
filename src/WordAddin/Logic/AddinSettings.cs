@@ -19,7 +19,17 @@ namespace ThaiBraille.WordAddin.Logic
         public int MarginTop = 1, MarginBottom;      // lines (defaults: A4)
         public int MarginLeft = 2, MarginRight = 1;  // cells
         public string PrintPageShortcut = DefaultPrintPageShortcut;
-        public string ReportContact = "";            // remembered for the next problem report   // Word: insert a print page reference
+        public string ReportContact = "";            // remembered for the next problem report
+        // ---- formatting (การจัดรูปแบบ)
+        public string Format = "Auto";               // Auto, Original, Custom
+        public bool CollapseSpaces = true, TidyPunctuation = true, JoinLines = true, DetectHeadings = true, DetectLists = true, FlushLeftShortLines = true;
+        public string RunningHead = "";              // หัวกระดาษ
+        public bool RunningHeadFromTitle;            // Word: the document's Title property when no running head is set
+        public bool RunningHeadFirstPage;
+        public string HeaderShortcut = DefaultHeaderShortcut;      // Word: insert [[หัวกระดาษ …]]
+        public const string DefaultHeaderShortcut = "Ctrl+Alt+Shift+H";
+        public static readonly string[] FormatModes = { "Auto", "Original", "Custom" };
+        public static readonly string[] FormatNames = { "จัดรูปแบบอัตโนมัติ (แนะนำ)", "ตามต้นฉบับ", "กำหนดเอง" };   // Word: insert a print page reference
         public const string DefaultPrintPageShortcut = "Ctrl+Alt+Shift+P";
         public bool SpaceWords;
         public bool ReviewMarks;
@@ -90,6 +100,11 @@ namespace ThaiBraille.WordAddin.Logic
                 ["OcrEngine"] = OcrEngine ?? "auto", ["OcrUrl"] = OcrUrl ?? "", ["OcrModel"] = OcrModel ?? "", ["TesseractPath"] = TesseractPath ?? "", ["AutoUpdateOcr"] = AutoUpdateOcr ? "1" : "0",
                 ["EmbosserModel"] = EmbosserId ?? "generic", ["EmbosserPaper"] = EmbosserPaper ?? "", ["Duplex"] = Duplex ? "1" : "0",
                 ["PrintPages"] = PrintPages ?? "TopCorner", ["PrintPageShortcut"] = PrintPageShortcut ?? "", ["ReportContact"] = ReportContact ?? "",
+                ["Format"] = Format ?? "Auto", ["CollapseSpaces"] = CollapseSpaces ? "1" : "0", ["TidyPunctuation"] = TidyPunctuation ? "1" : "0",
+                ["JoinLines"] = JoinLines ? "1" : "0", ["DetectHeadings"] = DetectHeadings ? "1" : "0", ["DetectLists"] = DetectLists ? "1" : "0",
+                ["FlushLeftShortLines"] = FlushLeftShortLines ? "1" : "0", ["RunningHead"] = RunningHead ?? "",
+                ["RunningHeadFromTitle"] = RunningHeadFromTitle ? "1" : "0", ["RunningHeadFirstPage"] = RunningHeadFirstPage ? "1" : "0",
+                ["HeaderShortcut"] = HeaderShortcut ?? "",
                 ["MarginTop"] = MarginTop.ToString(ci), ["MarginBottom"] = MarginBottom.ToString(ci),
                 ["MarginLeft"] = MarginLeft.ToString(ci), ["MarginRight"] = MarginRight.ToString(ci),
             };
@@ -122,6 +137,13 @@ namespace ThaiBraille.WordAddin.Logic
             s.AutoUpdateOcr = Bool(d, "AutoUpdateOcr", true);
             if (d.TryGetValue("PrintPages", out v) && Array.IndexOf(PrintPageModes, v) >= 0) s.PrintPages = v;
             if (d.TryGetValue("ReportContact", out v)) s.ReportContact = v ?? "";
+            if (d.TryGetValue("Format", out v) && Array.IndexOf(FormatModes, v) >= 0) s.Format = v;
+            s.CollapseSpaces = Bool(d, "CollapseSpaces", true); s.TidyPunctuation = Bool(d, "TidyPunctuation", true);
+            s.JoinLines = Bool(d, "JoinLines", true); s.DetectHeadings = Bool(d, "DetectHeadings", true);
+            s.DetectLists = Bool(d, "DetectLists", true); s.FlushLeftShortLines = Bool(d, "FlushLeftShortLines", true);
+            if (d.TryGetValue("RunningHead", out v)) s.RunningHead = v ?? "";
+            s.RunningHeadFromTitle = Bool(d, "RunningHeadFromTitle", false); s.RunningHeadFirstPage = Bool(d, "RunningHeadFirstPage", false);
+            if (d.TryGetValue("HeaderShortcut", out v)) s.HeaderShortcut = v == "" || KeyShortcut.TryParse(v, out _, out _) ? v : DefaultHeaderShortcut;
             if (d.TryGetValue("PrintPageShortcut", out v)) s.PrintPageShortcut = v == "" || KeyShortcut.TryParse(v, out _, out _) ? v : DefaultPrintPageShortcut;
             if (d.ContainsKey("MarginTop"))
             {
@@ -162,7 +184,14 @@ namespace ThaiBraille.WordAddin.Logic
             return new ThaiBraille.Client.BrailleProfileOptions
             {
                 Table = Table, Indent = Indent, PageNumbers = PageNumbers, SpaceWords = SpaceWords,
-                ReviewMarks = ReviewMarks, PrintPages = PrintPages ?? "Line",
+                ReviewMarks = ReviewMarks, PrintPages = PrintPages ?? "TopCorner",
+                Format = Format ?? "Auto", RunningHead = string.IsNullOrWhiteSpace(RunningHead) ? null : RunningHead.Trim(),
+                RunningHeadFirstPage = RunningHeadFirstPage,
+                FormatRules = Format == "Custom" ? new Dictionary<string, bool>
+                {
+                    { "collapseSpaces", CollapseSpaces }, { "tidyPunctuation", TidyPunctuation }, { "joinLines", JoinLines },
+                    { "detectHeadings", DetectHeadings }, { "detectLists", DetectLists }, { "flushLeftShortLines", FlushLeftShortLines },
+                } : null,
                 MarginTop = MarginTop, MarginBottom = MarginBottom, MarginLeft = MarginLeft, MarginRight = MarginRight,
                 Width = TextCells, Lines = TextLines,
             };

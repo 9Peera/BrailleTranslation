@@ -175,7 +175,8 @@ class BrailleCoreClient:
 		return self.call("segment", {"text": text, "profile": profile})
 
 	def translate(self, text: str, doc_rules: list | None = None, outputs: list | None = None, **profile) -> dict:
-		"""profile keys: table, width, lines, paper, indent, spaceWords, reviewMarks, markdown, pageNumbers."""
+		"""profile keys: table, width, lines, paper, indent, spaceWords, reviewMarks, markdown, pageNumbers, printPages,
+		margins, format (Auto/Original/Custom), formatRules, formatOverrides [{key, kind}], runningHead, runningHeadFirstPage."""
 		params = {"text": text, "profile": profile}
 		if doc_rules:
 			params["docRules"] = doc_rules

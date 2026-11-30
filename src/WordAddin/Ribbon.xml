@@ -10,6 +10,9 @@
           <button id="tbsPrintPage" label="แทรกหน้าอ้างอิงตาดี..." imageMso="HeaderFooterPageNumberInsertGallery" keytip="R" onAction="OnInsertPrintPage"
                   screentip="แทรกหน้าอ้างอิงตาดี (คีย์ลัดเริ่มต้น Ctrl+Alt+Shift+P)"
                   supertip="แทรก [[หน้า n]] ที่เคอร์เซอร์ ตรงจุดที่หน้าของหนังสือตาดีเริ่มต้น ตอนแปลจะเป็นบรรทัดเส้นจุด 3-6 ตามด้วยเลขหน้า หรือแสดงที่มุมบนของหน้า ตามการตั้งค่า เปลี่ยนคีย์ลัดได้ในหน้าตั้งค่า" />
+          <button id="tbsRunningHead" label="แทรกหัวกระดาษ..." imageMso="HeaderInsertGallery" keytip="K" onAction="OnInsertRunningHead"
+                  screentip="แทรกหัวกระดาษ (คีย์ลัดเริ่มต้น Ctrl+Alt+Shift+H)"
+                  supertip="แทรก [[หัวกระดาษ …]] ที่เคอร์เซอร์ ตั้งแต่หน้าอักษรเบรลล์ถัดไป หัวกระดาษจะอยู่กึ่งกลางบรรทัดบนสุด ระหว่างเลขหน้าอักษรเบรลล์และเลขหน้าตาดี" />
           <button id="tbsCorrect" label="แก้คำแปล..." imageMso="ReviewNewComment" keytip="C" onAction="OnCorrectWord"
                   screentip="แก้คำที่แปลผิด" supertip="เลือกคำในเอกสาร แล้วพิมพ์อักษรเบรลล์ที่ถูกต้อง (จุด หรือหกปุ่ม F D S J K L) หรือพิมพ์คำที่ถูกต้อง ระบบจะจำไว้ใช้ในการแปลครั้งต่อไป" />
         </group>

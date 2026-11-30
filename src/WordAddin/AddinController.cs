@@ -77,6 +77,31 @@ namespace ThaiBraille.WordAddin
             get { try { return "Microsoft Word " + (string)_app.Version + " (build " + (string)_app.Build + ")"; } catch { return "Microsoft Word"; } }
         }
 
+        public override string DocumentTitle(SourceSnapshot snap)
+        {
+            try { dynamic doc = snap.Document ?? _app.ActiveDocument; return (string)doc.BuiltInDocumentProperties["Title"].Value; }
+            catch { return null; }
+        }
+
+        /// <summary>Inserts [[หัวกระดาษ …]] at the cursor: the running head from the next braille page on.</summary>
+        public void InsertRunningHead()
+        {
+            dynamic doc;
+            try { doc = _app.ActiveDocument; } catch { throw new InvalidOperationException("ยังไม่มีเอกสารที่เปิดอยู่"); }
+            dynamic sel = _app.Selection;
+            int at = (int)sel.Start;
+            string before = "";
+            try { before = (string)doc.Range(0, at).Text ?? ""; } catch { }
+            var suggested = UI.RunningHeadForm.LastRunningHead(before, before.Length);
+            if (string.IsNullOrEmpty(suggested)) suggested = string.IsNullOrWhiteSpace(_settings.RunningHead) ? DocumentTitle(new SourceSnapshot { Document = doc }) : _settings.RunningHead;
+            var marker = UI.RunningHeadForm.Ask(Owner(), suggested);
+            if (marker == null) return;
+            dynamic r = doc.Range(at, at);
+            r.InsertAfter(marker);
+            sel.SetRange((int)r.End, (int)r.End);
+            Status("แทรก " + marker + " แล้ว");
+        }
+
         /// <summary>"แจ้งปัญหา" from the ribbon: the selected text (if any) is attached with its braille.</summary>
         public void ReportProblem()
         {

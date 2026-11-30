@@ -127,6 +127,9 @@ namespace ThaiBraille.WordAddin.Logic
                 case "SegmentationDisputed": return "ตัวตัดคำเห็นไม่ตรงกัน";
                 case "UnknownWord": return "ไม่มีในพจนานุกรม";
                 case "LowOcrConfidence": return "OCR ไม่มั่นใจ";
+                case "FormatJoined": return "รวมบรรทัดเป็นย่อหน้าเดียว (F4 แก้)";
+                case "FormatHeading": return "โปรแกรมเดาว่าเป็นหัวเรื่อง (F4 แก้)";
+                case "FormatList": return "โปรแกรมเดาว่าเป็นรายการข้อ (F4 แก้)";
                 default: return flag;
             }
         }

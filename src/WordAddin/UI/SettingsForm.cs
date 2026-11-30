@@ -27,6 +27,18 @@ namespace ThaiBraille.WordAddin.UI
         private readonly ComboBox _embosser = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Width = 360 };
         private readonly ComboBox _model = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 360 };
         private readonly ComboBox _embPaper = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 360 };
+        // ---- formatting
+        private readonly ComboBox _format = Combo(AddinSettings.FormatNames);
+        private readonly CheckBox _rSpaces = new CheckBox { Text = "ยุบช่องว่างที่ติดกันเหลือหนึ่งช่อง", AutoSize = true };
+        private readonly CheckBox _rPunct = new CheckBox { Text = "ไม่เว้นช่องหน้าเครื่องหมาย , . ) และหลัง (", AutoSize = true };
+        private readonly CheckBox _rJoin = new CheckBox { Text = "รวมบรรทัดที่ขาดกลางย่อหน้า (ข้อความจาก Notepad, PDF, OCR)", AutoSize = true };
+        private readonly CheckBox _rHead = new CheckBox { Text = "หาหัวเรื่องอัตโนมัติ (บทที่ …, ชื่อเรื่อง, 1.1 …)", AutoSize = true };
+        private readonly CheckBox _rList = new CheckBox { Text = "หารายการข้อ (1. ๑. ก. - •): ข้อแรกเซลล์ที่ 1 บรรทัดต่อเซลล์ที่ 3", AutoSize = true };
+        private readonly CheckBox _rBlock = new CheckBox { Text = "ข้อความที่ไม่ใช่ย่อหน้า (บรรทัดสั้น) ชิดซ้าย", AutoSize = true };
+        private readonly TextBox _head = new TextBox { Width = 320 };
+        private readonly CheckBox _headTitle = new CheckBox { Text = "ใช้ชื่อเรื่องของเอกสาร Word เป็นหัวกระดาษ เมื่อไม่ได้พิมพ์ไว้", AutoSize = true };
+        private readonly CheckBox _headFirst = new CheckBox { Text = "แสดงหัวกระดาษในหน้าแรกด้วย", AutoSize = true };
+        private readonly TextBox _headKey = new TextBox { Width = 200, ShortcutsEnabled = false };
         private readonly CheckBox _duplex = new CheckBox { Text = "พิมพ์สองหน้า (interpoint) (&D)", AutoSize = true };
         private readonly NumericUpDown _copies = Num(1, 99);
         private readonly TextBox _server = new TextBox { Width = 280 };
@@ -58,8 +70,22 @@ namespace ThaiBraille.WordAddin.UI
             _shortcut.Text = s.PrintPageShortcut ?? "";
             _shortcut.AccessibleName = "คีย์ลัดแทรกหน้าอ้างอิงตาดีใน Word";
             _shortcut.AccessibleDescription = "กดคีย์ที่ต้องการ เช่น Ctrl+Alt+Shift+P (ต้องมี Ctrl หรือ Alt) · Backspace หรือ Delete = ไม่ใช้คีย์ลัด";
-            _shortcut.KeyDown += OnShortcutKey;
+            _shortcut.KeyDown += (o, e) => OnShortcutKey(_shortcut, e);
             _shortcut.KeyPress += (o, e) => e.Handled = true;
+            _headKey.Text = s.HeaderShortcut ?? "";
+            _headKey.AccessibleName = "คีย์ลัดแทรกหัวกระดาษใน Word";
+            _headKey.AccessibleDescription = _shortcut.AccessibleDescription;
+            _headKey.KeyDown += (o, e) => OnShortcutKey(_headKey, e);
+            _headKey.KeyPress += (o, e) => e.Handled = true;
+            _format.SelectedIndex = Math.Max(0, Array.IndexOf(AddinSettings.FormatModes, s.Format));
+            _rSpaces.Checked = s.CollapseSpaces; _rPunct.Checked = s.TidyPunctuation; _rJoin.Checked = s.JoinLines;
+            _rHead.Checked = s.DetectHeadings; _rList.Checked = s.DetectLists; _rBlock.Checked = s.FlushLeftShortLines;
+            _format.SelectedIndexChanged += (o, e) => ShowRules();
+            ShowRules();
+            _head.Text = s.RunningHead ?? "";
+            _head.AccessibleName = "หัวกระดาษ";
+            _head.AccessibleDescription = "อยู่กึ่งกลางบรรทัดบนสุดของทุกหน้า เปลี่ยนกลางเอกสารได้ด้วย [[หัวกระดาษ …]]";
+            _headTitle.Checked = s.RunningHeadFromTitle; _headFirst.Checked = s.RunningHeadFirstPage;
             _space.Checked = s.SpaceWords; _marks.Checked = s.ReviewMarks; _interline.Checked = s.Interline;
             try { foreach (string p in PrinterSettings.InstalledPrinters) _embosser.Items.Add(p); } catch { }
             _embosser.Text = s.Embosser ?? "";
@@ -96,6 +122,12 @@ namespace ThaiBraille.WordAddin.UI
             Row(t, "ตำแหน่งเลขหน้าอักษรเบรลล์ (&U)", _pageNumbers);
             Row(t, "ตำแหน่งหน้าอ้างอิงตาดี (&F)", _printPages);
             if (showShortcut) Row(t, "คีย์ลัดแทรกหน้าอ้างอิงตาดีใน Word (&H)", _shortcut);
+            Row(t, "การจัดรูปแบบ (&J)", _format);
+            foreach (var r in new[] { _rSpaces, _rPunct, _rJoin, _rHead, _rList, _rBlock }) Row(t, "", r);
+            Row(t, "หัวกระดาษ (&Q)", _head);
+            if (showShortcut) Row(t, "", _headTitle);
+            Row(t, "", _headFirst);
+            if (showShortcut) Row(t, "คีย์ลัดแทรกหัวกระดาษใน Word", _headKey);
             Row(t, "", _space);
             Row(t, "", _marks);
             Row(t, "", _interline);
@@ -176,7 +208,19 @@ namespace ThaiBraille.WordAddin.UI
             var bp = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill };
             bp.Controls.Add(cancel); bp.Controls.Add(ok);
             t.Controls.Add(bp, 1, t.RowCount); t.RowCount++;
-            Controls.Add(t);
+            // Taller than the screen: the settings scroll (the focused control is scrolled into view; Enter = OK, Esc = cancel).
+            var size = t.GetPreferredSize(Size.Empty);
+            int maxH = (int)(Screen.FromPoint(Cursor.Position).WorkingArea.Height * 0.85);
+            if (size.Height + 60 > maxH)
+            {
+                AutoSize = false;
+                t.Dock = DockStyle.Top;
+                var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+                scroll.Controls.Add(t);
+                Controls.Add(scroll);
+                ClientSize = new Size(size.Width + SystemInformation.VerticalScrollBarWidth + Padding.Horizontal + 8, maxH - 40);
+            }
+            else Controls.Add(t);
             AcceptButton = ok; CancelButton = cancel;
             _loading = false;
             ShowPaperInfo();
@@ -198,6 +242,11 @@ namespace ThaiBraille.WordAddin.UI
                 MarginTop = (int)_mTop.Value, MarginBottom = (int)_mBottom.Value, MarginLeft = (int)_mLeft.Value, MarginRight = (int)_mRight.Value,
                 PrintPages = AddinSettings.PrintPageModes[Math.Max(0, _printPages.SelectedIndex)], PrintPageShortcut = _shortcut.Text.Trim(),
                 ReportContact = _reportContact ?? "",
+                Format = AddinSettings.FormatModes[Math.Max(0, _format.SelectedIndex)],
+                CollapseSpaces = _rSpaces.Checked, TidyPunctuation = _rPunct.Checked, JoinLines = _rJoin.Checked,
+                DetectHeadings = _rHead.Checked, DetectLists = _rList.Checked, FlushLeftShortLines = _rBlock.Checked,
+                RunningHead = _head.Text.Trim(), RunningHeadFromTitle = _headTitle.Checked, RunningHeadFirstPage = _headFirst.Checked,
+                HeaderShortcut = _headKey.Text.Trim(),
                 Width = (int)_width.Value, Lines = (int)_lines.Value, Indent = (int)_indent.Value,
                 PageNumbers = AddinSettings.PageNumberModes[_pageNumbers.SelectedIndex],
                 SpaceWords = _space.Checked, ReviewMarks = _marks.Checked, Interline = _interline.Checked,
@@ -251,16 +300,28 @@ namespace ThaiBraille.WordAddin.UI
         }
 
         /// <summary>The shortcut box records the keys pressed: Ctrl/Alt + a letter, digit or F-key.</summary>
-        private void OnShortcutKey(object sender, KeyEventArgs e)
+        /// <summary>The rule boxes apply in "กำหนดเอง"; the other modes show what they do.</summary>
+        private void ShowRules()
+        {
+            var mode = AddinSettings.FormatModes[Math.Max(0, _format.SelectedIndex)];
+            foreach (var r in new[] { _rSpaces, _rPunct, _rJoin, _rHead, _rList, _rBlock })
+            {
+                r.Enabled = mode == "Custom";
+                if (mode == "Auto") r.Checked = true;
+                if (mode == "Original") r.Checked = false;
+            }
+        }
+
+        private void OnShortcutKey(TextBox box, KeyEventArgs e)
         {
             if (e.KeyCode == Keys.Tab && !e.Control && !e.Alt) return;            // keep Tab for moving on
             e.SuppressKeyPress = true; e.Handled = true;
-            if ((e.KeyCode == Keys.Back || e.KeyCode == Keys.Delete) && e.Modifiers == Keys.None) { _shortcut.Text = ""; return; }
+            if ((e.KeyCode == Keys.Back || e.KeyCode == Keys.Delete) && e.Modifiers == Keys.None) { box.Text = ""; return; }
             if (e.KeyCode == Keys.ControlKey || e.KeyCode == Keys.ShiftKey || e.KeyCode == Keys.Menu) return;
             var mods = (e.Control ? KeyShortcut.Mods.Ctrl : 0) | (e.Alt ? KeyShortcut.Mods.Alt : 0) | (e.Shift ? KeyShortcut.Mods.Shift : 0);
             var text = KeyShortcut.Format(mods, (int)e.KeyCode);
             KeyShortcut.Mods m; int k;
-            if (KeyShortcut.TryParse(text, out m, out k)) { _shortcut.Text = text; _shortcut.SelectAll(); }
+            if (KeyShortcut.TryParse(text, out m, out k)) { box.Text = text; box.SelectAll(); }
         }
 
         public const string TyphoonGuideUrl = "https://github.com/9Peera/BrailleTranslation/blob/main/docs/typhoon-ocr.md";

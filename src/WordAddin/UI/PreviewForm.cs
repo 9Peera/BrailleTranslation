@@ -44,6 +44,7 @@ namespace ThaiBraille.WordAddin.UI
             _braille.Multiline = true; _braille.ReadOnly = true; _braille.WordWrap = false; _braille.ScrollBars = ScrollBars.Both;
             _braille.Font = new Font(InkRtf.BrailleFont, 18f); _braille.BackColor = Color.White; _braille.Dock = DockStyle.Fill;
             _braille.AccessibleName = "อักษรเบรลล์"; _braille.HideSelection = false; _braille.TabIndex = 0;
+            _braille.AccessibleDescription = "Enter ไปต้นฉบับ · F2 แก้คำ · F4 รูปแบบย่อหน้า · F8 จุดที่ควรตรวจถัดไป · Ctrl+D ตำแหน่ง";
             _braille.KeyDown += BrailleKeyDown;
             _braille.KeyUp += (s, e) => UpdateWhere();
             _braille.MouseUp += (s, e) => UpdateWhere();
@@ -131,6 +132,8 @@ namespace ThaiBraille.WordAddin.UI
             if (Result.Review.Count > 0) parts.Add("ต้องตรวจ " + Result.Review.Count + " คำ");
             if (Result.HardSplits > 0) parts.Add("ตัดกลางคำ " + Result.HardSplits + " ครั้ง");
             if (Result.AppliedRuleIds.Count > 0) parts.Add("ใช้คำแก้ " + Result.AppliedRuleIds.Count + " ครั้ง");
+            var fmt = FormatSummary(Result);
+            if (fmt.Length > 0) parts.Add(fmt);
             _summary.Text = string.Join(" · ", parts);
             if (keepRow > 0 && keepRow < _braille.Lines.Length)
             {
@@ -189,6 +192,7 @@ namespace ThaiBraille.WordAddin.UI
             if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; GoToSource(); }
             else if (e.KeyCode == Keys.F2) { e.SuppressKeyPress = true; CorrectAtCaret(); }
             else if (e.KeyCode == Keys.F8) { e.SuppressKeyPress = true; NextReview(e.Shift ? -1 : 1); }
+            else if (e.KeyCode == Keys.F4) { e.SuppressKeyPress = true; LayoutAtCaret(); }
             else if (e.Control && e.KeyCode == Keys.D) { e.SuppressKeyPress = true; UpdateWhere(); _where.Focus(); }
         }
 
@@ -217,6 +221,58 @@ namespace ThaiBraille.WordAddin.UI
             {
                 if (_host.Correct(this, _snap, word)) Retranslate();
             });
+        }
+
+        /// <summary>"จัดรูปแบบ: ยุบช่องว่าง 14 · รวมบรรทัด 6 · หัวเรื่อง 3 · รายการ 5 · ชิดซ้าย 2 · แก้เอง 1"</summary>
+        public static string FormatSummary(TranslateResult r)
+        {
+            var names = new[] { "spacesCollapsed", "ยุบช่องว่าง", "linesJoined", "รวมบรรทัด", "headings", "หัวเรื่อง", "listItems", "รายการ", "blocks", "ชิดซ้าย", "overrides", "แก้เอง" };
+            var parts = new List<string>();
+            for (int i = 0; i < names.Length; i += 2)
+            {
+                int n;
+                if (r.FormatStats.TryGetValue(names[i], out n) && n > 0) parts.Add(names[i + 1] + " " + n);
+            }
+            return parts.Count == 0 ? "" : "จัดรูปแบบ: " + string.Join(" · ", parts);
+        }
+
+        /// <summary>F4: correct the layout of the paragraph at the caret (or start/join a paragraph at this source line).</summary>
+        private void LayoutAtCaret()
+        {
+            BrailleLine line; int page, cell;
+            if (!Caret(out line, out page, out cell) || line.Paragraph < 0) { _where.Text = "วางเคอร์เซอร์บนบรรทัดข้อความก่อน"; return; }
+            var span = SpanAt(line, cell);
+            int here = span != null ? span.Start : -1;
+            // The paragraph's first source line (a joined paragraph may span several).
+            var first = Result.Pages.SelectMany(p => p.Lines).First(l => l.Paragraph == line.Paragraph && l.Spans.Count > 0);
+            int start = first.Spans.Where(s => s.Length > 0).Select(s => s.Start).DefaultIfEmpty(here).Min();
+            string paraKey = SourceLineKey(start), lineKey = SourceLineKey(here);
+            if (paraKey.Length == 0) { _where.Text = "หาข้อความต้นฉบับของบรรทัดนี้ไม่พบ"; return; }
+            var current = _host.LayoutCorrections(_snap).Where(kv => kv.Key == paraKey || kv.Key == lineKey).Select(kv => kv.Value).FirstOrDefault();
+            using (var f = new LayoutForm(paraKey, current))
+            {
+                if (f.ShowDialog(this) != DialogResult.OK || f.Kind == null) return;
+                var kind = f.Kind;
+                Safe(() =>
+                {
+                    if (kind == "break" || kind == "join") _host.SetLayout(_snap, lineKey, kind);
+                    else { _host.SetLayout(_snap, lineKey, "auto"); _host.SetLayout(_snap, paraKey, kind); }
+                    Retranslate();
+                });
+            }
+        }
+
+        /// <summary>The key of the source line containing <paramref name="at"/>: its first words, spaces collapsed.</summary>
+        private string SourceLineKey(int at)
+        {
+            var src = _snap.Text ?? "";
+            if (at < 0 || at >= src.Length) return "";
+            int a = src.LastIndexOf('\n', Math.Max(0, at - 1));
+            a = a < 0 ? 0 : a + 1;
+            if (at > 0 && src[at - 1] == '\n') a = at;
+            int b = src.IndexOf('\n', a); if (b < 0) b = src.Length;
+            var t = System.Text.RegularExpressions.Regex.Replace(src.Substring(a, b - a), @"\s+", " ").Trim();
+            return t.Length > 30 ? t.Substring(0, 30) : t;
         }
 
         private void Retranslate()

@@ -59,7 +59,25 @@ FLAG_TEXT = {
 	"SegmentationDisputed": ("ตัวตัดคำเห็นไม่ตรงกัน", "segmentation disputed"),
 	"UnknownWord": ("ไม่มีในพจนานุกรม", "not in dictionary"),
 	"LowOcrConfidence": ("OCR ไม่มั่นใจ", "low OCR confidence"),
+	"FormatJoined": ("รวมบรรทัดเป็นย่อหน้าเดียว (F4 แก้)", "lines joined into one paragraph (F4 to change)"),
+	"FormatHeading": ("โปรแกรมเดาว่าเป็นหัวเรื่อง (F4 แก้)", "guessed heading (F4 to change)"),
+	"FormatList": ("โปรแกรมเดาว่าเป็นรายการข้อ (F4 แก้)", "guessed list item (F4 to change)"),
 }
+
+# Layout corrections offered by F4 in the preview: kind, Thai, English.
+LAYOUT_KINDS = (
+	("body", "ย่อหน้า (บรรทัดแรกเริ่มเซลล์ที่ 3)", "paragraph (first line at cell 3)"),
+	("block", "ไม่ใช่ย่อหน้า: ชิดซ้ายทุกบรรทัด", "not a paragraph: every line at cell 1"),
+	("heading1", "หัวเรื่องระดับ 1 (กึ่งกลางบรรทัด)", "heading level 1 (centred)"),
+	("heading2", "หัวเรื่องระดับ 2 (เริ่มเซลล์ที่ 5)", "heading level 2 (cell 5)"),
+	("heading3", "หัวเรื่องระดับ 3 (เริ่มเซลล์ที่ 1)", "heading level 3 (cell 1)"),
+	("list", "รายการข้อ (ข้อแรกเซลล์ที่ 1 บรรทัดต่อเซลล์ที่ 3)", "list item (cell 1, runovers at cell 3)"),
+	("break", "เริ่มย่อหน้าใหม่ที่บรรทัดนี้ของต้นฉบับ", "start a paragraph at this source line"),
+	("join", "รวมบรรทัดนี้ของต้นฉบับเข้ากับย่อหน้าด้านบน", "join this source line to the paragraph above"),
+	("auto", "ให้โปรแกรมจัดเอง (ลบการแก้ของย่อหน้านี้)", "let the program decide (remove the correction)"),
+)
+FORMAT_MODES = ("Auto", "Original")
+RUNNING_HEAD_MARKER = "[[หัวกระดาษ %s]]"
 
 
 def cell_dots(cell: str) -> str:
@@ -266,6 +284,9 @@ def summary_text(result: dict, thai: bool = True) -> str:
 			parts.append("ใช้คำแก้ %d ครั้ง" % applied)
 		if st.get("hardSplits"):
 			parts.append("ตัดกลางคำ %d ครั้ง" % st["hardSplits"])
+		fmt = format_summary(st.get("format", {}), True)
+		if fmt:
+			parts.append(fmt)
 	else:
 		parts = ["%d pages, %d lines" % (pages, lines)]
 		if review:
@@ -274,7 +295,57 @@ def summary_text(result: dict, thai: bool = True) -> str:
 			parts.append("%d corrections applied" % applied)
 		if st.get("hardSplits"):
 			parts.append("%d hard word splits" % st["hardSplits"])
+		fmt = format_summary(st.get("format", {}), False)
+		if fmt:
+			parts.append(fmt)
 	return ", ".join(parts)
+
+
+_FORMAT_NAMES = (
+	("spacesCollapsed", "ยุบช่องว่าง", "spaces collapsed"), ("linesJoined", "รวมบรรทัด", "lines joined"),
+	("headings", "หัวเรื่อง", "headings"), ("listItems", "รายการ", "list items"), ("blocks", "ชิดซ้าย", "flush left"),
+	("overrides", "แก้เอง", "corrected"),
+)
+
+
+def format_summary(stats: dict, thai: bool = True) -> str:
+	"""'จัดรูปแบบ: ยุบช่องว่าง 14 · รวมบรรทัด 6 …' from the translate result's stats.format."""
+	parts = ["%s %d" % (th if thai else en, stats[k]) for k, th, en in _FORMAT_NAMES if stats.get(k)]
+	if not parts:
+		return ""
+	return ("จัดรูปแบบ: " if thai else "layout: ") + " · ".join(parts)
+
+
+def key_of(text: str) -> str:
+	"""Key of a layout correction: the first 30 characters of a paragraph, spaces collapsed (as the translator)."""
+	import re
+	t = re.sub(r"\s+", " ", text or "").strip()
+	return t[:30]
+
+
+def source_line_key(text: str, at: int) -> str:
+	"""Key of the source line containing offset at."""
+	if not text or not 0 <= at < len(text):
+		return ""
+	a = text.rfind("\n", 0, at) + 1
+	b = text.find("\n", a)
+	if b < 0:
+		b = len(text)
+	return key_of(text[a:b])
+
+
+def layout_keys(result: dict, text: str, line: dict, at: int) -> tuple[str, str]:
+	"""(key of the paragraph's first source line, key of the source line at the caret) for an F4 correction."""
+	para = line.get("paragraph", -1)
+	start = at
+	for page in result.get("pages", []):
+		for ln in page["lines"]:
+			if ln.get("paragraph", -1) == para and para >= 0:
+				starts = [s["start"] for s in ln["spans"] if s.get("length", 0) > 0]
+				if starts:
+					start = min(starts)
+					return source_line_key(text, start), source_line_key(text, at)
+	return source_line_key(text, start), source_line_key(text, at)
 
 
 def session_rule(word: str, kind: str, result: str, table: str) -> dict:

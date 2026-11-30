@@ -56,6 +56,15 @@ namespace ThaiBraille.Studio
                     host.ReportProblem(owner, "", string.IsNullOrWhiteSpace(text) ? null : text, null);
                     return 0;
                 }
+                case "header":
+                {
+                    // Notepad++: --input holds the text before the cursor; the result is "insert [[หัวกระดาษ …]]".
+                    var before = o.Input != null && File.Exists(o.Input) ? File.ReadAllText(o.Input) : "";
+                    var suggested = RunningHeadForm.LastRunningHead(before, before.Length) ?? host.Settings.RunningHead;
+                    var marker = RunningHeadForm.Ask(owner, suggested);
+                    if (marker != null) Write(o.Result, "insert " + marker);
+                    return 0;
+                }
                 case "printpage":
                 {
                     // Notepad++: --input holds the text before the cursor; the result is "insert [[หน้า n]]".

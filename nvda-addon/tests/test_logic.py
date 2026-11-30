@@ -243,6 +243,22 @@ def summary_and_review_labels():
 
 
 @test
+def layout_corrections_and_format_summary():
+	assert logic.format_summary({"spacesCollapsed": 3, "linesJoined": 2, "headings": 0}) == "จัดรูปแบบ: ยุบช่องว่าง 3 · รวมบรรทัด 2"
+	assert logic.format_summary({}) == ""
+	assert logic.key_of("  บทที่   1\tเริ่ม ") == "บทที่ 1 เริ่ม"
+	text = "บรรทัดหนึ่ง\nบรรทัด   สอง ต่อ\nสาม"
+	assert logic.source_line_key(text, text.index("สอง")) == "บรรทัด สอง ต่อ"
+	result = {"pages": [{"lines": [
+		{"paragraph": 0, "spans": [{"start": 0, "length": 5}]},
+		{"paragraph": 0, "spans": [{"start": text.index("สอง"), "length": 3}]},
+	]}]}
+	para, line = logic.layout_keys(result, text, result["pages"][0]["lines"][1], text.index("สอง"))
+	assert (para, line) == ("บรรทัดหนึ่ง", "บรรทัด สอง ต่อ"), (para, line)
+	assert [k[0] for k in logic.LAYOUT_KINDS][-1] == "auto"
+
+
+@test
 def validate_word_rejects_phrases():
 	assert logic.validate_word(" ตาก ") == "ตาก"
 	for bad in ("", "สอง คำ"):
@@ -371,7 +387,7 @@ def plugin_flow_against_real_service():
 		doc, result = shown[-1]
 		model = logic.PreviewModel(result)
 		assert all(len(line) <= 2 + 14 for line in model.text.split("\n")), "14 characters of text after the 2-cell left margin"
-		assert [r["text"] for r in result["review"]] == ["ถูก", "วาง"]
+		assert [r["text"] for r in result["review"] if r.get("kind") != "format"] == ["ถูก", "วาง"]
 
 		# Go to source: caret on the second braille line, first cell -> "นักเรียน" in paragraph 2
 		# The second text line (after the top margin and the page number at the top right, the defaults)
@@ -426,7 +442,7 @@ def plugin_flow_against_real_service():
 		assert heading["cells"].startswith("⠀⠀⠀"), "heading centred (after the 2-cell left margin): %r" % [ln["cells"] for ln in r3["pages"][0]["lines"]][:4]
 
 		# NVDA+Alt+O with a BRF file: read back as print in a browseable window
-		brf = p.client().translate("อักษรเบรลล์ไทย\nนักเรียนอ่านหนังสือ", outputs=["brf"], width=30)["brf"]
+		brf = p.client().translate("อักษรเบรลล์ไทย\nนักเรียนอ่านหนังสือ", outputs=["brf"], width=30, format="Original")["brf"]
 		import tempfile
 		path = os.path.join(tempfile.mkdtemp(), "a.brf")
 		with open(path, "w", encoding="ascii", newline="") as f:
