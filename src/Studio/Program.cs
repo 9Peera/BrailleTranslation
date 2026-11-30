@@ -65,6 +65,14 @@ namespace ThaiBraille.Studio
                     if (marker != null) Write(o.Result, "insert " + marker);
                     return 0;
                 }
+                case "tactile":
+                {
+                    // ภาพนูน: from Notepad++ (--result: "insert [[ภาพนูน …]]") or the Start menu (no document).
+                    string marker = null;
+                    host.ShowTactile(owner, o.Result != null ? new Action<string>(m => marker = m) : null);
+                    if (marker != null) Write(o.Result, "insert " + marker);
+                    return 0;
+                }
                 case "printpage":
                 {
                     // Notepad++: --input holds the text before the cursor; the result is "insert [[หน้า n]]".
@@ -205,6 +213,23 @@ namespace ThaiBraille.Studio
             File.Delete(brf);
             if (back.Replace("\n", "").Replace(" ", "") != "อักษรเบรลล์ไทยบรรทัดที่สอง") throw new Exception("back-translate: " + back);
             sb.AppendLine("ok  BRF back to print");
+            // ภาพนูน: a JPEG (read by System.Drawing, as the tool does) → PNG → braille cells and a high-resolution page
+            var jpg = Path.Combine(Path.GetTempPath(), "tbs-selftest-" + Guid.NewGuid().ToString("N") + ".png");
+            using (var bmp = new System.Drawing.Bitmap(200, 120))
+            using (var g = System.Drawing.Graphics.FromImage(bmp))
+            {
+                g.Clear(System.Drawing.Color.White);
+                g.FillRectangle(System.Drawing.Brushes.Black, 20, 20, 60, 60);
+                g.DrawEllipse(new System.Drawing.Pen(System.Drawing.Color.Black, 3), 110, 20, 70, 70);
+                bmp.Save(jpg, System.Drawing.Imaging.ImageFormat.Png);
+            }
+            var cellsG = host.GraphicCells(new Dictionary<string, object> { { "path", jpg }, { "cells", 30 }, { "lines", 12 } });
+            if (cellsG.Lines.Count < 3 || !cellsG.Lines.Any(l => l.Contains('\u283F'))) throw new Exception("graphic.cells: " + string.Join("|", cellsG.Lines));
+            var pageG = host.GraphicPage(new Dictionary<string, object> { { "path", jpg }, { "title", "ภาพ" }, { "pitchMm", 2.0 } });
+            if (pageG.Dots.Count < 50 || !pageG.Dots.Any(d => d.Braille)) throw new Exception("graphic.page " + pageG.Dots.Count);
+            var testG = host.GraphicPage(new Dictionary<string, object> { { "test", true } });
+            File.Delete(jpg);
+            sb.AppendLine("ok  tactile graphic: " + cellsG.Lines.Count + " braille lines, " + pageG.Dots.Count + " dots, test page " + testG.Dots.Count + " dots");
             sb.AppendLine("server " + BrailleHost.FindServer(host.Settings));
             host.ShutdownService();
             return sb.ToString();

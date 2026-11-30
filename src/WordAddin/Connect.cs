@@ -60,6 +60,7 @@ namespace ThaiBraille.WordAddin
         public void OnCorrectWord(object control) { Run(c => c.CorrectSelectedWord()); }
         public void OnInsertPrintPage(object control) { Run(c => c.InsertPrintPage()); }
         public void OnInsertRunningHead(object control) { Run(c => c.InsertRunningHead()); }
+        public void OnTactile(object control) { Run(c => c.TactileGraphics()); }
         public void OnReportProblem(object control) { Run(c => c.ReportProblem()); }
         public void OnEmboss(object control) { Run(c => c.EmbossDirect()); }
         public void OnInkPrint(object control) { Run(c => c.InkPrintDirect()); }

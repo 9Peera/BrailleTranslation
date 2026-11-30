@@ -62,6 +62,50 @@ public sealed class DotGrid
 /// </summary>
 public static class TactileGraphic
 {
+    /// <summary>
+    /// Leading options of a [[ภาพนูน …]] marker: แบบ=เส้น|พื้นที่|อัตโนมัติ (mode=lines|areas|auto), เข้ม=n
+    /// (threshold=n), หนา=n (thicken=n), กลับสี (invert). Returns the options and the description after them.
+    /// </summary>
+    public static (TactileOptions Options, string Description) ParseOptions(string text)
+    {
+        var o = new TactileOptions();
+        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        while (words.Count > 0)
+        {
+            var w = words[0];
+            var kv = w.Split('=', 2);
+            string k = kv[0].ToLowerInvariant(), v = kv.Length > 1 ? kv[1].ToLowerInvariant() : "";
+            if (kv.Length == 1 && k is "กลับสี" or "invert") o = o with { Invert = true };
+            else if (kv.Length == 2 && k is "แบบ" or "mode")
+                o = o with
+                {
+                    Mode = v switch
+                    {
+                        "เส้น" or "ลายเส้น" or "lines" or "line" => TactileMode.Lines,
+                        "พื้นที่" or "ทึบ" or "areas" or "area" => TactileMode.Areas,
+                        "อัตโนมัติ" or "auto" => TactileMode.Auto,
+                        _ => throw new ArgumentException($"[[ภาพนูน …]]: แบบ={v} ใช้ เส้น, พื้นที่ หรือ อัตโนมัติ"),
+                    },
+                };
+            else if (kv.Length == 2 && k is "เข้ม" or "threshold" && int.TryParse(v, out var t)) o = o with { Threshold = Math.Clamp(t, 1, 254) };
+            else if (kv.Length == 2 && k is "หนา" or "thicken" && int.TryParse(v, out var n)) o = o with { Thicken = Math.Clamp(n, 0, 5) };
+            else break;
+            words.RemoveAt(0);
+        }
+        return (o, string.Join(" ", words));
+    }
+
+    /// <summary>The options as marker words (the inverse of <see cref="ParseOptions"/>; defaults left out).</summary>
+    public static string FormatOptions(TactileOptions o)
+    {
+        var w = new List<string>();
+        if (o.Mode != TactileMode.Auto) w.Add("แบบ=" + (o.Mode == TactileMode.Lines ? "เส้น" : "พื้นที่"));
+        if (o.Threshold is int t) w.Add("เข้ม=" + t);
+        if (o.Thicken > 0) w.Add("หนา=" + o.Thicken);
+        if (o.Invert) w.Add("กลับสี");
+        return string.Join(" ", w);
+    }
+
     /// <summary>Picture → dark (true) / light pixels after threshold and inversion.</summary>
     public static bool[,] Binarize(GrayImage img, TactileOptions o, out int threshold)
     {

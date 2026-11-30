@@ -108,6 +108,13 @@ static class GraphicTests
                 .Translate($"[[ภาพนูน \"{png}\"]]").Document.AllLines.Count(l => l.IsGraphic);
             T.True(quoted > 3, "quoted path, no caption");
             T.Throws(() => e.Translate("[[ภาพนูน /no/such/file.png ภาพ]]"));
+            var (o, rest) = TactileGraphic.ParseOptions("แบบ=พื้นที่ หนา=2 กลับสี เข้ม=100 แผนที่ประเทศไทย");
+            T.Eq(TactileMode.Areas, o.Mode); T.Eq(2, o.Thicken); T.True(o.Invert, "invert"); T.Eq<int?>(100, o.Threshold);
+            T.Eq("แผนที่ประเทศไทย", rest);
+            T.Eq("แบบ=พื้นที่ เข้ม=100 หนา=2 กลับสี", TactileGraphic.FormatOptions(o));
+            var filled = e.Translate($"[[ภาพนูน {png} แบบ=พื้นที่ สี่เหลี่ยม]]").Document.AllLines.Where(l => l.IsGraphic).Sum(l => l.ToString().Count(c => c == '⠿'));
+            var outlined = e.Translate($"[[ภาพนูน {png} แบบ=เส้น สี่เหลี่ยม]]").Document.AllLines.Where(l => l.IsGraphic).Sum(l => l.ToString().Count(c => c == '⠿'));
+            T.True(filled > outlined, $"areas fill ({filled} full cells) vs lines ({outlined})");
         });
     }
 }

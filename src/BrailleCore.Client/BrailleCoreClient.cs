@@ -44,6 +44,9 @@ namespace ThaiBraille.Client
         /// <summary>Script (lao, khmer, myanmar, han, kana, hangul) → table for text in that script.</summary>
         public Dictionary<string, string> LanguageTables;
 
+        /// <summary>The profile as the service's JSON object (for methods that take a "profile").</summary>
+        public Dictionary<string, object> ToJsonPublic() { return ToJson(); }
+
         internal Dictionary<string, object> ToJson()
         {
             var d = new Dictionary<string, object>
@@ -67,6 +70,18 @@ namespace ThaiBraille.Client
                 d["languageTables"] = LanguageTables.ToDictionary(kv => kv.Key, kv => (object)kv.Value);
             return d;
         }
+    }
+
+    public sealed class GraphicDot { public double X, Y; public bool Braille; }
+
+    /// <summary>A tactile graphic: braille-cell lines (graphic.cells) or raised dots in mm (graphic.page).</summary>
+    public sealed class GraphicResult
+    {
+        public List<string> Lines = new List<string>();
+        public List<GraphicDot> Dots = new List<GraphicDot>();
+        public string Description;
+        public int Threshold;
+        public double WidthMm, HeightMm;
     }
 
     public sealed class CellSpan
@@ -353,6 +368,39 @@ namespace ThaiBraille.Client
         }
 
         /// <summary>Checks the Typhoon connection. apiKey null = the saved key. Returns (ok, message).</summary>
+        /// <summary>graphic.cells: a picture as braille cells (any embosser, BRF). Options: path, cells, lines, dots (6/8),
+        /// mode (Auto/Lines/Areas), threshold, invert, thicken, minSpeck, preview (PNG path to write).</summary>
+        public GraphicResult GraphicCells(Dictionary<string, object> options)
+        {
+            var r = (Dictionary<string, object>)Call("graphic.cells", options);
+            return new GraphicResult
+            {
+                Lines = ((List<object>)r["lines"]).Cast<string>().ToList(),
+                Description = (string)r["description"],
+                Threshold = Int(r["threshold"]),
+            };
+        }
+
+        /// <summary>graphic.page: a high-resolution page (dots in mm) for the embosser's Windows driver. Options: path or
+        /// test=true, title, widthMm, heightMm, marginMm, pitchMm, mode, threshold, invert, thicken, minSpeck, preview.</summary>
+        public GraphicResult GraphicPage(Dictionary<string, object> options)
+        {
+            var r = (Dictionary<string, object>)Call("graphic.page", options);
+            var res = new GraphicResult
+            {
+                Description = (string)r["description"],
+                WidthMm = Convert.ToDouble(r["widthMm"], CultureInfo.InvariantCulture),
+                HeightMm = Convert.ToDouble(r["heightMm"], CultureInfo.InvariantCulture),
+            };
+            foreach (List<object> d in (List<object>)r["dots"])
+                res.Dots.Add(new GraphicDot
+                {
+                    X = Convert.ToDouble(d[0], CultureInfo.InvariantCulture), Y = Convert.ToDouble(d[1], CultureInfo.InvariantCulture),
+                    Braille = Convert.ToInt32(d[2], CultureInfo.InvariantCulture) == 1,
+                });
+            return res;
+        }
+
         public KeyValuePair<bool, string> TestOcr(string url, string apiKey, string model)
         {
             var p = new Dictionary<string, object>();

@@ -13,6 +13,9 @@
           <button id="tbsRunningHead" label="แทรกหัวกระดาษ..." imageMso="HeaderInsertGallery" keytip="K" onAction="OnInsertRunningHead"
                   screentip="แทรกหัวกระดาษ (คีย์ลัดเริ่มต้น Ctrl+Alt+Shift+H)"
                   supertip="แทรก [[หัวกระดาษ …]] ที่เคอร์เซอร์ ตั้งแต่หน้าอักษรเบรลล์ถัดไป หัวกระดาษจะอยู่กึ่งกลางบรรทัดบนสุด ระหว่างเลขหน้าอักษรเบรลล์และเลขหน้าตาดี" />
+          <button id="tbsTactile" label="ภาพนูน..." imageMso="PictureInsertFromFile" keytip="N" onAction="OnTactile"
+                  screentip="ทำภาพนูนจากภาพ"
+                  supertip="เลือกภาพ ปรับให้เป็นลายเส้นหรือพื้นที่ทึบ แล้วแทรกในเอกสารเป็นภาพอักษรเบรลล์ หรือพิมพ์ภาพความละเอียดสูงผ่านไดรเวอร์ของเครื่องพิมพ์อักษรเบรลล์ (เช่น Index)" />
           <button id="tbsCorrect" label="แก้คำแปล..." imageMso="ReviewNewComment" keytip="C" onAction="OnCorrectWord"
                   screentip="แก้คำที่แปลผิด" supertip="เลือกคำในเอกสาร แล้วพิมพ์อักษรเบรลล์ที่ถูกต้อง (จุด หรือหกปุ่ม F D S J K L) หรือพิมพ์คำที่ถูกต้อง ระบบจะจำไว้ใช้ในการแปลครั้งต่อไป" />
         </group>

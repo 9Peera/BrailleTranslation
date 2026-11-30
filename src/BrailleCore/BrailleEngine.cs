@@ -132,8 +132,9 @@ public sealed class BrailleEngine
     }
 
     /// <summary>
-    /// [[ภาพนูน ไฟล์ คำอธิบาย]] ([[graphic file description]]; a path with spaces in quotes): the picture as a
-    /// braille-cell graphic as wide as the text area, with the description above it in braille.
+    /// [[ภาพนูน ไฟล์ ตัวเลือก คำอธิบาย]] ([[graphic file options description]]; a path with spaces in quotes): the
+    /// picture as a braille-cell graphic as wide as the text area, with the description above it in braille.
+    /// Options (any order, before the description): แบบ=เส้น|พื้นที่|อัตโนมัติ, เข้ม=0–255, หนา=0–5, กลับสี.
     /// </summary>
     private PrintPageMark GraphicMark(int at, string spec)
     {
@@ -141,12 +142,14 @@ public sealed class BrailleEngine
         if (spec.StartsWith('"') && spec.IndexOf('"', 1) is int q && q > 0) { path = spec[1..q]; caption = spec[(q + 1)..].Trim(); }
         else { int sp = spec.IndexOf(' '); path = sp < 0 ? spec : spec[..sp]; caption = sp < 0 ? "" : spec[(sp + 1)..].Trim(); }
         if (!File.Exists(path)) throw new ArgumentException($"[[ภาพนูน …]]: ไม่พบไฟล์ภาพ {path} (ใช้ชื่อไฟล์แบบเต็ม ถ้ามีช่องว่างให้ใส่ในเครื่องหมายคำพูด)");
+        var (options, rest) = Graphics.TactileGraphic.ParseOptions(caption);
+        caption = rest;
         var p = Profile;
         int width = p.CellsPerLine - p.MarginLeft - p.MarginRight;
         int height = p.LinesPerPage - p.MarginTop - p.MarginBottom
             - (p.PageNumbers != PageNumberPosition.None || p.PrintPages != PrintPagePosition.None || p.RunningHead is not null ? 1 : 0);
         var cap = caption.Length == 0 ? new List<string>() : HeaderLines(caption, width);
-        var rows = Graphics.TactileGraphic.ToCells(Graphics.GrayImage.Load(path), new Graphics.TactileOptions(), width, Math.Max(3, height - cap.Count));
+        var rows = Graphics.TactileGraphic.ToCells(Graphics.GrayImage.Load(path), options, width, Math.Max(3, height - cap.Count));
         return new PrintPageMark(at, "", false) { Graphic = cap.Concat(rows).ToList(), CaptionLines = cap.Count };
     }
 
