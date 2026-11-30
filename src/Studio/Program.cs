@@ -48,7 +48,10 @@ namespace ThaiBraille.Studio
             {
                 case "settings": host.ShowSettings(owner); return 0;
                 case "about": host.ShowAbout(owner, "Thai Braille Studio"); return 0;
-                case "book": host.ShowBook(owner, null); return 0;   // Notepad++, Notepad: book settings kept in the settings
+                case "book": host.ShowBook(owner, null); return 0;
+                case "editor":   // the braille editor: a .brf/.pef/.txt file, or a new document
+                    host.ShowEditor(owner, o.Input != null && File.Exists(o.Input) ? Path.GetFullPath(o.Input) : null);
+                    return 0;   // Notepad++, Notepad: book settings kept in the settings
                 case "selftest": Write(o.Result, SelfTest(host)); return 0;
                 case "report":
                 {

@@ -47,6 +47,8 @@ CONF_SPEC = {
 	"marginRight": "integer(default=1, min=0, max=20)",
 	# flexible layout: where the text sits; the other margin takes the rest (marginLeft/marginTop when "Custom")
 	"hAlign": "string(default='Paper')",
+	"tables": "string(default='Auto')",
+	"notes": "string(default='Paragraph')",
 	"vAlign": "string(default='Paper')",
 	"spaceWords": "boolean(default=False)",
 	"reviewMarks": "boolean(default=True)",
@@ -113,6 +115,8 @@ def profile_from_config() -> dict:
 		"reviewMarks": c["reviewMarks"],
 		"format": c["format"] if c["format"] in logic.FORMAT_MODES else "Auto",
 		"runningHeadFirstPage": c["runningHeadFirstPage"],
+		"tables": c["tables"] if c["tables"] in [t[0] for t in logic.TABLE_STYLES] else "Auto",
+		"notes": c["notes"] if c["notes"] in [n[0] for n in logic.NOTE_PLACEMENTS] else "Paragraph",
 	}
 	if c["runningHead"].strip():
 		p["runningHead"] = c["runningHead"].strip()

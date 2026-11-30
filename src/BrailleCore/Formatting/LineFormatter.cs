@@ -14,6 +14,10 @@ public sealed record PrintPageMark(int At, string Label, bool Header = false)
     public int CaptionLines { get; init; }
     /// <summary>[[หน้าใหม่]] / [[เล่มใหม่]]: the text after it starts a new braille page / volume.</summary>
     public BreakKind Break { get; init; }
+    /// <summary>The <see cref="Graphic"/> lines are a table (kept on one page when it fits, not a picture).</summary>
+    public bool IsTable { get; init; }
+    /// <summary>A footnote referred to here: its text (braille lines from <see cref="NoteLines"/>).</summary>
+    public string? Note { get; init; }
 }
 
 public enum BreakKind { None, Page, Volume }
@@ -40,6 +44,10 @@ public sealed class BrailleLine
     /// <summary>A line of a tactile graphic or its caption; lines of one graphic share a group number (kept on one page).</summary>
     public int GraphicGroup { get; set; }
     public bool IsGraphic => GraphicGroup > 0;
+    /// <summary>A line of a table (its lines also share a <see cref="GraphicGroup"/>).</summary>
+    public bool IsTable { get; set; }
+    /// <summary>A line of a footnote.</summary>
+    public bool IsNote { get; set; }
     /// <summary>The line starts a new braille page ([[หน้าใหม่]]) or a new volume ([[เล่มใหม่]]).</summary>
     public BreakKind BreakBefore { get; set; }
     /// <summary>A word was cut where it has no syllable break (to check before printing).</summary>
@@ -115,6 +123,7 @@ public sealed partial class LineFormatter
         public bool HeaderMark;
         public PrintPageMark? Graphic;
         public BreakKind Break;
+        public string? Note;
     }
 
     private string? _printLabel;
@@ -145,8 +154,9 @@ public sealed partial class LineFormatter
         _graphics = 0;
         _numberCells = pageNumberCells;
         var marks = (printMarks ?? Array.Empty<PrintPageMark>())
-            .Where(m => m.Header || m.Graphic is not null || m.Break != BreakKind.None || _p.PrintPages != PrintPagePosition.None).OrderBy(m => m.At).ToList();
-        bool printMarksUsed = marks.Any(m => !m.Header && m.Graphic is null && m.Break == BreakKind.None);
+            .Where(m => m.Header || m.Graphic is not null || m.Break != BreakKind.None || m.Note is not null || _p.PrintPages != PrintPagePosition.None).OrderBy(m => m.At).ToList();
+        bool printMarksUsed = marks.Any(m => !m.Header && m.Graphic is null && m.Break == BreakKind.None && m.Note is null);
+        _notes.Clear(); _noteNumber = 0; _allNotes.Clear();
         var doc = new BrailleDocument { CellsPerLine = _p.CellsPerLine, LinesPerPage = _p.LinesPerPage };
         var lines = new List<BrailleLine>();
         BrailleLine line = StartParagraph(lines);
@@ -155,13 +165,23 @@ public sealed partial class LineFormatter
         {
             if (unit.Graphic is not null) { line = InsertGraphic(lines, line, unit.Graphic); continue; }
             if (unit.Break != BreakKind.None) { line = BreakLine(lines, line, unit.Break); continue; }
+            if (unit.Note is not null) { line = NoteRef(lines, line, unit.Note); continue; }
             if (unit.PrintPage is not null)
             {
                 if (unit.HeaderMark) { _header = unit.PrintPage.Length == 0 ? null : unit.PrintPage; if (IsLineEmpty(line)) line.Header = _header; }
                 else line = PrintPageChange(lines, line, unit.PrintPage);
                 continue;
             }
-            if (isNewline) { _para++; line = StartParagraph(lines); continue; }
+            if (isNewline)
+            {
+                _para++;
+                // notes go after the paragraph (or before the next chapter)
+                if (_notes.Count > 0 && (_p.Notes == NotePlacement.Paragraph
+                    || (_p.Notes == NotePlacement.Chapter && Style(_para) == ParagraphStyle.Heading1)))
+                    FlushNotes(lines);
+                line = StartParagraph(lines);
+                continue;
+            }
             if (isSpace)
             {
                 if (IsLineEmpty(line)) continue;
@@ -198,6 +218,19 @@ public sealed partial class LineFormatter
             }
         }
 
+        if (_notes.Count > 0 && _p.Notes != NotePlacement.End) FlushNotes(lines);
+        if (_allNotes.Count > 0 && _p.Notes == NotePlacement.End)
+        {
+            var title = Text("เชิงอรรถ", _p.CellsPerLine - 2);
+            lines.Add(new BrailleLine { Fixed = true });
+            foreach (var c in title)
+            {
+                var l = new BrailleLine { Fixed = true, IsNote = true };
+                l.Cells.Append(BrailleCells.Blank, Math.Max(0, (_p.CellsPerLine - c.Length) / 2)).Append(c);
+                lines.Add(l);
+            }
+            foreach (var (n, text) in _allNotes) AddNote(lines, n, text);
+        }
         // Drop trailing blank lines (and a print page change with nothing after it), centre headings, then paginate.
         while (lines.Count > 0 && (IsLineEmpty(lines[^1]) || lines[^1].IsPrintPage)) lines.RemoveAt(lines.Count - 1);
         // a page / volume break on a line that stays empty moves to the next line with text
@@ -218,6 +251,60 @@ public sealed partial class LineFormatter
             AddVolume(doc, 1, 0);
         }
         return doc;
+    }
+
+    // ------------------------------------------------------------------ footnotes
+
+    private readonly List<(int Number, string Text)> _notes = new(), _allNotes = new();
+    private int _noteNumber;
+
+    /// <summary>The reference "(1)" at the place of the note; the note waits for its place (or goes in the text).</summary>
+    private BrailleLine NoteRef(List<BrailleLine> lines, BrailleLine line, string text)
+    {
+        int n = ++_noteNumber;
+        int W = _p.CellsPerLine;
+        if (_p.Notes == NotePlacement.Inline)
+        {
+            // the note in the text, in parentheses, wrapped like the text (Thai has no blanks between words)
+            var rows = Text($"(เชิงอรรถ {n}: {text.Trim()})", Math.Max(4, W - _runover));
+            for (int i = 0; i < rows.Count; i++)
+            {
+                bool sameLine = i == 0 && !IsLineEmpty(line) && line.Length + 1 + rows[i].Length <= W;
+                // lines holding note cells are not empty (they carry no source spans)
+                if (i == 0 && IsLineEmpty(line) && line.Length + rows[i].Length <= W) { line.Cells.Append(rows[i]); line.IsNote = true; continue; }
+                if (sameLine) { line.Cells.Append(BrailleCells.Blank).Append(rows[i]); line.IsNote = true; continue; }
+                line = NewLine(lines, _runover);
+                line.Cells.Append(rows[i]);
+                line.IsNote = true;
+            }
+            return line;
+        }
+        if (_p.Notes == NotePlacement.End) _allNotes.Add((n, text)); else _notes.Add((n, text));
+        var cells = _printCells!($"({n})");
+        if (line.Length + cells.Length > W && !IsLineEmpty(line)) line = NewLine(lines, _runover);
+        line.Cells.Append(cells.Length <= W ? cells : cells[..W]);
+        line.IsNote = true;
+        return line;
+    }
+
+    private void FlushNotes(List<BrailleLine> lines)
+    {
+        // after the last line with text (a new empty paragraph line may already be there)
+        foreach (var (n, text) in _notes) AddNote(lines, n, text);
+        _notes.Clear();
+    }
+
+    /// <summary>A note: "(n) text", first line from cell 5, runover from cell 3 (set apart from paragraphs at 3/1).</summary>
+    private void AddNote(List<BrailleLine> lines, int n, string text)
+    {
+        if (lines.Count > 0 && IsLineEmpty(lines[^1]) && !lines[^1].Fixed) lines.RemoveAt(lines.Count - 1);
+        var cells = string.Join(BrailleCells.Blank.ToString(), Text($"({n}) {text.Trim()}", 10_000));
+        foreach (var row in Tables.Wrap(cells, _p.CellsPerLine, 4, 2))
+        {
+            var l = new BrailleLine { Fixed = true, IsNote = true, PrintPage = _printLabel, Header = _header, Paragraph = -1 };
+            l.Cells.Append(row);
+            lines.Add(l);
+        }
     }
 
     /// <summary>[[หน้าใหม่]] / [[เล่มใหม่]]: the text goes on in a new line that starts a new page / volume.</summary>
@@ -242,7 +329,7 @@ public sealed partial class LineFormatter
         int group = ++_graphics;
         for (int i = 0; i < g.Graphic!.Count; i++)
         {
-            var l = new BrailleLine { Fixed = true, GraphicGroup = group, PrintPage = _printLabel, Header = _header, Paragraph = _para };
+            var l = new BrailleLine { Fixed = true, GraphicGroup = group, IsTable = g.IsTable, PrintPage = _printLabel, Header = _header, Paragraph = _para };
             var row = g.Graphic[i];
             if (i < g.CaptionLines) l.Cells.Append(row);
             else l.Cells.Append(row.Length > _p.CellsPerLine ? row[.._p.CellsPerLine] : row);
@@ -430,7 +517,7 @@ public sealed partial class LineFormatter
         return l;
     }
 
-    private static bool IsLineEmpty(BrailleLine l) => l.Spans.Count == 0 && !l.IsPrintPage && !l.IsGraphic;
+    private static bool IsLineEmpty(BrailleLine l) => l.Spans.Count == 0 && !l.IsPrintPage && !l.IsGraphic && !l.IsNote;
 
     private static void Append(BrailleLine line, Unit u, int from, int len)
     {
@@ -488,6 +575,7 @@ public sealed partial class LineFormatter
     }
 
     private static Unit MarkUnit(PrintPageMark m) =>
-        m.Break != BreakKind.None ? new Unit { Break = m.Break }
+        m.Note is not null ? new Unit { Note = m.Note }
+        : m.Break != BreakKind.None ? new Unit { Break = m.Break }
         : m.Graphic is not null ? new Unit { Graphic = m } : new Unit { PrintPage = m.Label, HeaderMark = m.Header };
 }

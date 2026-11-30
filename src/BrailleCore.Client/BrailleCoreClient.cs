@@ -41,6 +41,8 @@ namespace ThaiBraille.Client
         public bool RunningHeadFirstPage;
         /// <summary>Book production (cover, contents, volumes): the service's "book" object, or null.</summary>
         public Dictionary<string, object> Book;
+        /// <summary>Tables: Auto (columns when they fit), Columns or Listed. Notes: Paragraph, Chapter, End or Inline.</summary>
+        public string Tables = "Auto", Notes = "Paragraph";
         /// <summary>Thai table for Thai words when <see cref="Table"/> is another language (null = th-g1.utb).</summary>
         public string ThaiTable;
         /// <summary>Script (lao, khmer, myanmar, han, kana, hangul) → table for text in that script.</summary>
@@ -69,6 +71,8 @@ namespace ThaiBraille.Client
             if (RunningHeadFirstPage) d["runningHeadFirstPage"] = true;
             if (!string.IsNullOrEmpty(ThaiTable)) d["thaiTable"] = ThaiTable;
             if (Book != null) d["book"] = Book;
+            if (!string.IsNullOrEmpty(Tables) && Tables != "Auto") d["tables"] = Tables;
+            if (!string.IsNullOrEmpty(Notes) && Notes != "Paragraph") d["notes"] = Notes;
             if (LanguageTables != null && LanguageTables.Count > 0)
                 d["languageTables"] = LanguageTables.ToDictionary(kv => kv.Key, kv => (object)kv.Value);
             return d;
@@ -278,7 +282,8 @@ namespace ThaiBraille.Client
         /// <param name="outputs">Any of "unicode", "brf", "pef".</param>
         public TranslateResult Translate(string text, BrailleProfileOptions profile = null,
             IEnumerable<Dictionary<string, object>> docRules = null, IEnumerable<string> outputs = null, string title = null,
-            IEnumerable<string> styles = null)
+            IEnumerable<string> styles = null, IEnumerable<Dictionary<string, object>> tables = null,
+            IEnumerable<Dictionary<string, object>> notes = null)
         {
             var p = new Dictionary<string, object> { { "text", text }, { "profile", (profile ?? new BrailleProfileOptions()).ToJson() } };
             if (docRules != null) p["docRules"] = docRules.Cast<object>().ToList();
@@ -286,6 +291,9 @@ namespace ThaiBraille.Client
             if (title != null) p["title"] = title;
             // one paragraph style per line (Word heading / list / quote styles); null = the translator guesses
             if (styles != null) p["styles"] = styles.Cast<object>().ToList();
+            // Word tables {start, length, header, rows: [[[start, length]…]…]} and footnotes {at, text}
+            if (tables != null) p["tables"] = tables.Cast<object>().ToList();
+            if (notes != null) p["notes"] = notes.Cast<object>().ToList();
             var r = (Dictionary<string, object>)Call("translate", p);
             var res = new TranslateResult();
             foreach (Dictionary<string, object> pg in (List<object>)r["pages"])

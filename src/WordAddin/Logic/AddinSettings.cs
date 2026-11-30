@@ -13,7 +13,21 @@ namespace ThaiBraille.WordAddin.Logic
         /// <summary>Book settings for documents that keep none of their own (Notepad, Notepad++); producer etc. for all.</summary>
         public BookSettings Book = new BookSettings();
         /// <summary>Word: use the document's heading, list and quote styles for the braille layout.</summary>
-        public bool UseWordStyles = true;          // ไทยเกรด 1 + อังกฤษ UEB เกรด 1 is the default (Translations)
+        public bool UseWordStyles = true;
+        /// <summary>Tables (TableStyles) and footnotes (NotePlacements).</summary>
+        public string TableStyle = "Auto", NotePlacement = "Paragraph";
+        public static readonly string[] TableStyles = { "Auto", "Columns", "Listed" };
+        public static readonly string[] TableStyleNames =
+        {
+            "เป็นคอลัมน์เมื่อพอดีบรรทัด ไม่พอดีจึงเรียงเป็นรายการ (ค่าเริ่มต้น)", "เป็นคอลัมน์เสมอ (กว้างเกินจึงเรียงเป็นรายการ)",
+            "เรียงเป็นรายการ: แต่ละแถว แล้ว \"หัวคอลัมน์: ค่า\"",
+        };
+        public static readonly string[] NotePlacements = { "Paragraph", "Chapter", "End", "Inline" };
+        public static readonly string[] NotePlacementNames =
+        {
+            "หลังย่อหน้าที่อ้างถึง (ค่าเริ่มต้น)", "ท้ายบท (ก่อนหัวเรื่องระดับ 1 ถัดไป)", "รวมไว้ท้ายเอกสาร ใต้หัวเรื่อง \"เชิงอรรถ\"",
+            "แทรกในข้อความ ในวงเล็บ",
+        };          // ไทยเกรด 1 + อังกฤษ UEB เกรด 1 is the default (Translations)
         public string ThaiTable = "th-g1.utb";      // Thai words when the main language is another one
         public string Paper = "a4";                  // file paper type (also the ink print size)
         public int Width;                            // 0 = from paper
@@ -113,6 +127,7 @@ namespace ThaiBraille.WordAddin.Logic
                 ["MarginTop"] = MarginTop.ToString(ci), ["MarginBottom"] = MarginBottom.ToString(ci),
                 ["MarginLeft"] = MarginLeft.ToString(ci), ["MarginRight"] = MarginRight.ToString(ci),
                 ["HAlign"] = HAlign ?? "Paper", ["VAlign"] = VAlign ?? "Paper",
+                ["TableStyle"] = TableStyle ?? "Auto", ["NotePlacement"] = NotePlacement ?? "Paragraph",
                 ["Book"] = (Book ?? new BookSettings()).Serialize(), ["UseWordStyles"] = UseWordStyles ? "1" : "0",
             };
         }
@@ -140,6 +155,8 @@ namespace ThaiBraille.WordAddin.Logic
             s.Duplex = Bool(d, "Duplex", false);
             if (d.TryGetValue("Book", out v)) s.Book = BookSettings.Parse(v);
             s.UseWordStyles = Bool(d, "UseWordStyles", true);
+            if (d.TryGetValue("TableStyle", out v) && Array.IndexOf(TableStyles, v) >= 0) s.TableStyle = v;
+            if (d.TryGetValue("NotePlacement", out v) && Array.IndexOf(NotePlacements, v) >= 0) s.NotePlacement = v;
             if (d.TryGetValue("OcrEngine", out v) && Array.IndexOf(OcrEngines, v) >= 0) s.OcrEngine = v;
             if (d.TryGetValue("OcrUrl", out v)) s.OcrUrl = (v ?? "").Trim();
             if (d.TryGetValue("OcrModel", out v)) s.OcrModel = (v ?? "").Trim();
@@ -223,6 +240,7 @@ namespace ThaiBraille.WordAddin.Logic
                 ReviewMarks = ReviewMarks, PrintPages = PrintPages ?? "TopCorner",
                 Format = Format ?? "Auto", RunningHead = string.IsNullOrWhiteSpace(RunningHead) ? null : RunningHead.Trim(),
                 RunningHeadFirstPage = RunningHeadFirstPage,
+                Tables = TableStyle ?? "Auto", Notes = NotePlacement ?? "Paragraph",
                 FormatRules = Format == "Custom" ? new Dictionary<string, bool>
                 {
                     { "collapseSpaces", CollapseSpaces }, { "tidyPunctuation", TidyPunctuation }, { "joinLines", JoinLines },

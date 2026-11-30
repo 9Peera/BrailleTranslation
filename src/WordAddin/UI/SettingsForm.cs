@@ -45,6 +45,7 @@ namespace ThaiBraille.WordAddin.UI
         private readonly CheckBox _rHead = new CheckBox { Text = "หาหัวเรื่องอัตโนมัติ (บทที่ …, ชื่อเรื่อง, 1.1 …)", AutoSize = true };
         private readonly CheckBox _rList = new CheckBox { Text = "หารายการข้อ (1. ๑. ก. - •): ข้อแรกเซลล์ที่ 1 บรรทัดต่อเซลล์ที่ 3", AutoSize = true };
         private readonly CheckBox _rBlock = new CheckBox { Text = "ข้อความที่ไม่ใช่ย่อหน้า (บรรทัดสั้น) ชิดซ้าย", AutoSize = true };
+        private readonly ComboBox _tables = Combo(AddinSettings.TableStyleNames), _notes = Combo(AddinSettings.NotePlacementNames);
         private readonly CheckBox _wordStyles = new CheckBox { Text = "Word: ใช้สไตล์หัวเรื่อง รายการ และข้อความอ้างอิงของเอกสาร", AutoSize = true };
         private readonly TextBox _head = new TextBox { Width = 320 };
         private readonly CheckBox _headTitle = new CheckBox { Text = "ใช้ชื่อเรื่องของเอกสาร Word เป็นหัวกระดาษ เมื่อไม่ได้พิมพ์ไว้", AutoSize = true };
@@ -100,6 +101,8 @@ namespace ThaiBraille.WordAddin.UI
             _rSpaces.Checked = s.CollapseSpaces; _rPunct.Checked = s.TidyPunctuation; _rJoin.Checked = s.JoinLines;
             _rHead.Checked = s.DetectHeadings; _rList.Checked = s.DetectLists; _rBlock.Checked = s.FlushLeftShortLines;
             _wordStyles.Checked = s.UseWordStyles;
+            _tables.SelectedIndex = Math.Max(0, Array.IndexOf(AddinSettings.TableStyles, s.TableStyle));
+            _notes.SelectedIndex = Math.Max(0, Array.IndexOf(AddinSettings.NotePlacements, s.NotePlacement));
             _format.SelectedIndexChanged += (o, e) => ShowRules();
             ShowRules();
             _head.Text = s.RunningHead ?? "";
@@ -151,6 +154,8 @@ namespace ThaiBraille.WordAddin.UI
             Row(t, "การจัดรูปแบบ (&J)", _format);
             foreach (var r in new[] { _rSpaces, _rPunct, _rJoin, _rHead, _rList, _rBlock }) Row(t, "", r);
             Row(t, "", _wordStyles);
+            Row(t, "ตาราง (&4)", _tables);
+            Row(t, "เชิงอรรถ (&5)", _notes);
             Row(t, "หัวกระดาษ (&Q)", _head);
             if (showShortcut) Row(t, "", _headTitle);
             Row(t, "", _headFirst);
@@ -274,6 +279,8 @@ namespace ThaiBraille.WordAddin.UI
                 CollapseSpaces = _rSpaces.Checked, TidyPunctuation = _rPunct.Checked, JoinLines = _rJoin.Checked,
                 DetectHeadings = _rHead.Checked, DetectLists = _rList.Checked, FlushLeftShortLines = _rBlock.Checked,
                 UseWordStyles = _wordStyles.Checked, Book = _s0Book,
+                TableStyle = AddinSettings.TableStyles[Math.Max(0, _tables.SelectedIndex)],
+                NotePlacement = AddinSettings.NotePlacements[Math.Max(0, _notes.SelectedIndex)],
                 RunningHead = _head.Text.Trim(), RunningHeadFromTitle = _headTitle.Checked, RunningHeadFirstPage = _headFirst.Checked,
                 HeaderShortcut = _headKey.Text.Trim(),
                 Width = (int)_width.Value, Lines = (int)_lines.Value, Indent = (int)_indent.Value,

@@ -266,6 +266,8 @@ static class Cli
                 var x => throw new ArgumentException($"--layout {x}: use auto or original"),
             },
             RunningHead = o.Get("--running-head"), RunningHeadFirstPage = o.Has("--running-head-first-page"),
+            Tables = o.Get("--tables") is string tst ? Enum.Parse<TableStyle>(tst, true) : TableStyle.Auto,
+            Notes = o.Get("--notes") is string nst ? Enum.Parse<NotePlacement>(nst, true) : NotePlacement.Paragraph,
             Book = new BookOptions
             {
                 Cover = o.Has("--cover"), Contents = o.Has("--contents"),

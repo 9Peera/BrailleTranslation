@@ -74,8 +74,14 @@ public sealed class BrailleEngine
     public static string ResolveTable(string table) =>
         Path.IsPathRooted(table) ? table : DataPaths.Table(table);
 
-    public TranslationResult Translate(string text, RuleSet? rules = null, IReadOnlyList<ParagraphStyle>? styles = null)
+    /// <param name="tables">Tables the program found in <paramref name="text"/> (Word); Markdown pipe tables are found here.</param>
+    /// <param name="notes">Footnotes the program found: offset of the reference in <paramref name="text"/> and the note.</param>
+    public TranslationResult Translate(string text, RuleSet? rules = null, IReadOnlyList<ParagraphStyle>? styles = null,
+        IReadOnlyList<TableRegion>? tables = null, IReadOnlyList<(int At, string Text)>? notes = null)
     {
+        // Tables become [[ตาราง n]] markers of the same length (positions keep), laid out after translation.
+        var (tabled, tableData) = Tables.Extract(text, tables);
+        text = tabled;
         // Automatic formatting first: the rest of the pipeline sees one paragraph per line.
         int[]? fmtMap = null;
         var fmtReview = new List<FormatReview>();
@@ -121,15 +127,27 @@ public sealed class BrailleEngine
         if (fmtStyles != null)   // Markdown headings (# …) win; the automatic layout decides the rest
             finalStyles = fmtStyles.Select((s, i) => i < markupStyles.Count && markupStyles[i] != ParagraphStyle.Body ? markupStyles[i] : s).ToList();
         // Marker positions: unmarked text → stripped text → normalized text.
-        var printMarks = marks.Select(m => m.Label.StartsWith(BreakMarkPrefix, StringComparison.Ordinal)
+        var map = norm.SourceIndex.Select(i => i >= 0 && i < stripMap.Length ? stripMap[i] : i).ToArray();
+        if (fmtMap != null) map = map.Select(i => i >= 0 && i < fmtMap.Length ? fmtMap[i] : (fmtMap.Length > 0 && i >= fmtMap.Length ? fmtMap[^1] + 1 : i)).ToArray();
+        var printMarks = marks.Select(m => m.Label.StartsWith(TableMarkPrefix, StringComparison.Ordinal)
+            ? TableMark(NormPos(m.Pos), tableData, int.Parse(m.Label[TableMarkPrefix.Length..]))
+            : m.Label.StartsWith(NoteMarkPrefix, StringComparison.Ordinal)
+            ? new PrintPageMark(NormPos(m.Pos), "", false) { Note = m.Label[NoteMarkPrefix.Length..] }
+            : m.Label.StartsWith(BreakMarkPrefix, StringComparison.Ordinal)
             ? new PrintPageMark(NormPos(m.Pos), "", false) { Break = m.Label.EndsWith('v') ? BreakKind.Volume : BreakKind.Page }
             : m.Label.StartsWith(GraphicMarkPrefix, StringComparison.Ordinal)
             ? GraphicMark(NormPos(m.Pos), m.Label[GraphicMarkPrefix.Length..])
-            : new PrintPageMark(NormPos(m.Pos), m.Label, m.Header)).ToList();
+            : new PrintPageMark(NormPos(m.Pos), m.Label, m.Header)).Where(m => m is not null).Select(m => m!).ToList();
+        // footnotes the program found (Word): the reference's place in the original text → normalized text
+        foreach (var (at, note) in notes ?? Array.Empty<(int, string)>())
+        {
+            if (string.IsNullOrWhiteSpace(note)) continue;
+            int n = Array.FindIndex(map, i => i >= at);
+            printMarks.Add(new PrintPageMark(n < 0 ? norm.Text.Length : n, "", false) { Note = note });
+        }
+        printMarks = printMarks.OrderBy(m => m.At).ToList();
         var doc = Layout(tokens, finalStyles, printMarks);
         var applied = segments.Where(s => s.RuleId is not null).Select(s => s.RuleId!.Value).ToList();
-        var map = norm.SourceIndex.Select(i => i >= 0 && i < stripMap.Length ? stripMap[i] : i).ToArray();
-        if (fmtMap != null) map = map.Select(i => i >= 0 && i < fmtMap.Length ? fmtMap[i] : (fmtMap.Length > 0 && i >= fmtMap.Length ? fmtMap[^1] + 1 : i)).ToArray();
         return new TranslationResult(norm, segments, tokens, doc, applied, finalStyles, map) { FormatReview = fmtReview, FormatStats = fmtStats };
     }
 
@@ -153,6 +171,15 @@ public sealed class BrailleEngine
         var cap = caption.Length == 0 ? new List<string>() : HeaderLines(caption, width);
         var rows = Graphics.TactileGraphic.ToCells(Graphics.GrayImage.Load(path), options, width, Math.Max(3, height - cap.Count));
         return new PrintPageMark(at, "", false) { Graphic = cap.Concat(rows).ToList(), CaptionLines = cap.Count };
+    }
+
+    /// <summary>[[ตาราง n]]: the table in braille, as wide as the text area, kept on a page when it fits.</summary>
+    private PrintPageMark? TableMark(int at, List<TableData> tables, int number)
+    {
+        if (number < 1 || number > tables.Count) return null;
+        int width = Profile.CellsPerLine - Profile.MarginLeft - Profile.MarginRight;
+        var (lines, _, _) = Tables.Render(tables[number - 1], width, Profile.Tables, (t, w) => HeaderLines(t, w));
+        return lines.Count == 0 ? null : new PrintPageMark(at, "", false) { Graphic = lines, CaptionLines = lines.Count, IsTable = true };
     }
 
     private readonly Dictionary<string, BrailleEngine> _switched = new();
@@ -239,7 +266,7 @@ public sealed class BrailleEngine
     /// [[หัวกระดาษ ชื่อบท]] ([[header …]]); [[หัวกระดาษ]] alone removes the running head.
     /// </summary>
     public static readonly System.Text.RegularExpressions.Regex PrintPageMarker = new(
-        @"\[\[\s*(?:(?<brk>หน้าใหม่|ขึ้นหน้าใหม่|newpage|new page|เล่มใหม่|ขึ้นเล่มใหม่|newvolume|new volume)\s*|(?:ภาพนูน|graphic|picture)\s+(?<pic>[^\]\n]{1,400})|(?:การแปล|translation)(?<trans>[^\]\n]{0,40})|(?:หัวกระดาษ|header)(?<head>[^\]\n]{0,80})|(?:หน้าตาดี|หน้าอ้างอิงตาดี|หน้า|page|p)\s*([^\]\s]{1,12})\s*)\]\]",
+        @"\[\[\s*(?:(?:ตาราง|table)\s+(?<tbl>\d{1,4})\s*|(?:เชิงอรรถ|footnote|note)\s+(?<note>[^\]\n]{1,600})|(?<brk>หน้าใหม่|ขึ้นหน้าใหม่|newpage|new page|เล่มใหม่|ขึ้นเล่มใหม่|newvolume|new volume)\s*|(?:ภาพนูน|graphic|picture)\s+(?<pic>[^\]\n]{1,400})|(?:การแปล|translation)(?<trans>[^\]\n]{0,40})|(?:หัวกระดาษ|header)(?<head>[^\]\n]{0,80})|(?:หน้าตาดี|หน้าอ้างอิงตาดี|หน้า|page|p)\s*([^\]\s]{1,12})\s*)\]\]",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>Label prefix of a [[การแปล …]] marker in <see cref="ExtractPrintPages"/>' marks.</summary>
@@ -248,6 +275,8 @@ public sealed class BrailleEngine
     public const string GraphicMarkPrefix = "\u0002";
     /// <summary>Label prefix of a [[หน้าใหม่]] / [[เล่มใหม่]] marker ("p" / "v" after it).</summary>
     public const string BreakMarkPrefix = "\u0003";
+    public const string TableMarkPrefix = "\u0004";
+    public const string NoteMarkPrefix = "\u0005";
 
     /// <summary>Removes print page markers. Returns the text, a map from each kept character to its original index,
     /// and each marker's position in the returned text with its label.</summary>
@@ -260,7 +289,9 @@ public sealed class BrailleEngine
         foreach (System.Text.RegularExpressions.Match m in PrintPageMarker.Matches(text))
         {
             for (int k = last; k < m.Index; k++) { sb.Append(text[k]); map.Add(k); }
-            if (m.Groups["brk"].Success) marks.Add((sb.Length, (m.Groups["brk"].Value.Contains("เล่ม") || m.Groups["brk"].Value.Contains("vol") ? BreakMarkPrefix + "v" : BreakMarkPrefix + "p"), false));
+            if (m.Groups["tbl"].Success) marks.Add((sb.Length, TableMarkPrefix + m.Groups["tbl"].Value, false));
+            else if (m.Groups["note"].Success) marks.Add((sb.Length, NoteMarkPrefix + m.Groups["note"].Value.Trim(), false));
+            else if (m.Groups["brk"].Success) marks.Add((sb.Length, (m.Groups["brk"].Value.Contains("เล่ม") || m.Groups["brk"].Value.Contains("vol") ? BreakMarkPrefix + "v" : BreakMarkPrefix + "p"), false));
             else if (m.Groups["pic"].Success) marks.Add((sb.Length, GraphicMarkPrefix + m.Groups["pic"].Value.Trim(), false));
             else if (m.Groups["trans"].Success) marks.Add((sb.Length, TranslationMarkPrefix + m.Groups["trans"].Value.Trim(), false));
             else if (m.Groups["head"].Success) marks.Add((sb.Length, m.Groups["head"].Value.Trim(), true));

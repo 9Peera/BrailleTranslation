@@ -383,3 +383,9 @@ msgstr "ตำแหน่งข้อความแนวตั้ง"
 
 msgid "Page layout"
 msgstr "การจัดหน้า"
+
+msgid "Tables layout (&I)"
+msgstr "ตาราง (&I)"
+
+msgid "Footnotes placement (&J)"
+msgstr "เชิงอรรถ (&J)"

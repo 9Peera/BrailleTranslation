@@ -113,6 +113,19 @@ V_ALIGNS = (
 )
 
 
+TABLE_STYLES = (
+	("Auto", "ตาราง: เป็นคอลัมน์เมื่อพอดีบรรทัด ไม่พอดีจึงเรียงเป็นรายการ (ค่าเริ่มต้น)", "tables: columns when they fit, else listed (default)"),
+	("Columns", "ตาราง: เป็นคอลัมน์เสมอ", "tables: always columns"),
+	("Listed", "ตาราง: เรียงเป็นรายการ แต่ละแถว แล้ว หัวคอลัมน์: ค่า", "tables: listed, each row then heading: value"),
+)
+NOTE_PLACEMENTS = (
+	("Paragraph", "เชิงอรรถ: หลังย่อหน้าที่อ้างถึง (ค่าเริ่มต้น)", "footnotes: after the paragraph (default)"),
+	("Chapter", "เชิงอรรถ: ท้ายบท", "footnotes: at the end of the chapter"),
+	("End", "เชิงอรรถ: รวมไว้ท้ายเอกสาร", "footnotes: all at the end"),
+	("Inline", "เชิงอรรถ: แทรกในข้อความ ในวงเล็บ", "footnotes: in the text, in parentheses"),
+)
+
+
 def _place(capacity, size, align, custom, nice_a, nice_size, binding):
 	extra = max(0, capacity - size)
 	if align in ("Left", "Top"):

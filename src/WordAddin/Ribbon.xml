@@ -13,6 +13,9 @@
           <button id="tbsRunningHead" label="แทรกหัวกระดาษ..." imageMso="HeaderInsertGallery" keytip="K" onAction="OnInsertRunningHead"
                   screentip="แทรกหัวกระดาษ (คีย์ลัดเริ่มต้น Ctrl+Alt+Shift+H)"
                   supertip="แทรก [[หัวกระดาษ …]] ที่เคอร์เซอร์ ตั้งแต่หน้าอักษรเบรลล์ถัดไป หัวกระดาษจะอยู่กึ่งกลางบรรทัดบนสุด ระหว่างเลขหน้าอักษรเบรลล์และเลขหน้าตาดี" />
+          <button id="tbsEditor" label="แก้ไขอักษรเบรลล์..." imageMso="EditDocument" keytip="D" onAction="OnEditor"
+                  screentip="ตัวแก้ไขอักษรเบรลล์ 6 ปุ่ม"
+                  supertip="เปิดไฟล์ BRF หรือ PEF แล้วเขียนและแก้ทีละช่องด้วยปุ่ม F D S J K L ฟังตัวพิมพ์ของบรรทัดได้ด้วย F6" />
           <button id="tbsBook" label="หนังสือ..." imageMso="BookmarkInsert" keytip="B" onAction="OnBook"
                   screentip="ปก สารบัญ และการแบ่งเล่ม"
                   supertip="ทำเอกสารนี้เป็นหนังสืออักษรเบรลล์: หน้าปก สารบัญ หมายเหตุผู้ถอด และแบ่งเล่ม การตั้งค่าเก็บไว้ในเอกสาร" />

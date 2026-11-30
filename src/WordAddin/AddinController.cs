@@ -48,7 +48,58 @@ namespace ThaiBraille.WordAddin
             if (snap.Text.Trim().Length == 0) throw new InvalidOperationException("ไม่มีข้อความให้แปล");
             if (Settings.UseWordStyles)
                 try { snap.Styles = ParagraphStyles(doc, range, snap); } catch { snap.Styles = null; }
+            try { snap.Tables = WordTables(range, snap); } catch { snap.Tables = null; }
+            try { snap.Notes = WordNotes(doc, snap); } catch { snap.Notes = null; }
             return snap;
+        }
+
+        /// <summary>Tables in the range: their region and each cell's text (offsets in the captured text).</summary>
+        private static List<Dictionary<string, object>> WordTables(dynamic range, SourceSnapshot snap)
+        {
+            var list = new List<Dictionary<string, object>>();
+            int count = (int)range.Tables.Count;
+            for (int t = 1; t <= count; t++)
+            {
+                dynamic table = range.Tables[t];
+                dynamic tr = table.Range;
+                var rows = new SortedDictionary<int, List<object>>();
+                foreach (dynamic cell in tr.Cells)
+                {
+                    dynamic cr = cell.Range;
+                    int s = (int)cr.Start - snap.BaseStart, e = (int)cr.End - 1 - snap.BaseStart;   // without the end-of-cell mark
+                    int row = (int)cell.RowIndex;
+                    if (!rows.ContainsKey(row)) rows[row] = new List<object>();
+                    rows[row].Add(new List<object> { Math.Max(0, s), Math.Max(0, e - s) });
+                }
+                // the first row is taken as the column headings (Word marks it only when "Repeat as header row" is on)
+                bool header = true;
+                int start = (int)tr.Start - snap.BaseStart, end = (int)tr.End - snap.BaseStart;
+                if (start < 0 || end > snap.Text.Length) continue;
+                list.Add(new Dictionary<string, object>
+                {
+                    { "start", start }, { "length", end - start }, { "header", header },
+                    { "rows", rows.Values.Cast<object>().ToList() },
+                });
+            }
+            return list.Count == 0 ? null : list;
+        }
+
+        /// <summary>Footnotes and endnotes whose reference is in the captured text.</summary>
+        private static List<Dictionary<string, object>> WordNotes(dynamic doc, SourceSnapshot snap)
+        {
+            var list = new List<Dictionary<string, object>>();
+            foreach (var collection in new[] { doc.Footnotes, doc.Endnotes })
+            {
+                if (collection == null) continue;
+                foreach (dynamic note in collection)
+                {
+                    int at = (int)note.Reference.Start - snap.BaseStart;
+                    if (at < 0 || at > snap.Text.Length) continue;
+                    var text = WordText.Normalize((string)note.Range.Text).Replace('\n', ' ').Trim();
+                    if (text.Length > 0) list.Add(new Dictionary<string, object> { { "at", at }, { "text", text } });
+                }
+            }
+            return list.Count == 0 ? null : list;
         }
 
         /// <summary>Heading levels, lists and quotes from Word's paragraph styles (one per line of the text).</summary>
@@ -332,6 +383,8 @@ namespace ThaiBraille.WordAddin
             check(vp.ThroughDriver && !vp.SendsLayout && Embossers.Find("braillo-400-sr").Protocol == "panel"
                 && Embossers.All.Select(m => m.Id).Distinct().Count() == Embossers.All.Length
                 && dots.Count == 3 && Math.Abs(dots[1].X - 16.2f) < 0.01 && Math.Abs(dots[2].Y - 22.5f) < 0.01, "embossers: Braillo, ViewPlus driver dots");
+            check(BrailleEditorForm.ToBrf(new[] { "⠁⠃⠀", BrailleEditorForm.PageBreak, "⠿" }) == "AB\r\n\f=\r\n"
+                && BrailleEditorForm.FromBrf("ab=") == "⠁⠃⠿", "braille editor: BRF in and out, page breaks");
 
             var src = WordText.Normalize("อักษรเบรลล์\rภาษาไทย\a");
             check(src.Length == "อักษรเบรลล์\rภาษาไทย\a".Length, "Word text keeps offsets");

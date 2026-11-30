@@ -22,6 +22,8 @@ namespace ThaiBraille.WordAddin
         public bool WholeDocument;
         public bool Markdown;            // imported documents: "# " headings are centred
         public List<string> Styles;      // Word: paragraph style per line (heading/list/quote), or null
+        public List<Dictionary<string, object>> Tables;   // Word tables (cell offsets in Text)
+        public List<Dictionary<string, object>> Notes;    // Word footnotes and endnotes {at, text}
     }
 
     public sealed class Win32Window : IWin32Window
@@ -124,7 +126,7 @@ namespace ThaiBraille.WordAddin
                     if (string.IsNullOrWhiteSpace(book.Title)) book.Title = DocumentTitle(snap) ?? "";
                     profile.Book = book.ToJson();
                 }
-                return WithService(c => c.Translate(snap.Text, profile, rules, new[] { "brf", "pef", "unicode" }, snap.Title, snap.Styles));
+                return WithService(c => c.Translate(snap.Text, profile, rules, new[] { "brf", "pef", "unicode" }, snap.Title, snap.Styles, snap.Tables, snap.Notes));
             }
             finally { Cursor.Current = old; Status(""); }
         }
@@ -425,6 +427,18 @@ namespace ThaiBraille.WordAddin
             return r.Pages.SelectMany(pg => pg.Lines).Select(l => (l.Cells ?? "").TrimEnd('\u2800')).Where(l => l.Length > 0).ToList();
         }
 
+        /// <summary>One line of braille cells read back as print (the braille editor's "ตัวพิมพ์" line).</summary>
+        public string BackTranslateCells(string cells)
+        {
+            return WithService(c => c.BackTranslate(null, cells, _settings.Table));
+        }
+
+        /// <summary>The braille editor, with a file or with lines (from the preview).</summary>
+        public void ShowEditor(IWin32Window owner, string path = null, IEnumerable<string> lines = null, string title = null)
+        {
+            using (var f = new BrailleEditorForm(this, path, lines, title)) f.ShowDialog(owner);
+        }
+
         /// <summary>Sends a BRF (a braille-cell graphic) to the braille embosser chosen in the settings.</summary>
         public void EmbossBrf(IWin32Window owner, string brf, string title)
         {
@@ -436,6 +450,18 @@ namespace ThaiBraille.WordAddin
             }
             var model = _settings.Model;
             int cells = Math.Max(4, _settings.EffectiveCells), lines = Math.Max(3, _settings.EffectiveLines);
+            if (model.ThroughDriver)
+            {
+                var paper = _settings.SelectedPaper;
+                float left = (float)Math.Max(0, (paper.WidthMm - paper.Cells * DriverPrinter.CellMm) / 2 + 1);
+                float top = (float)Math.Max(0, (paper.HeightMm - paper.Lines * DriverPrinter.LineMm) / 2 + 1);
+                var pagesDots = brf.Split('\f').Select(pg => DriverPrinter.BrailleDots(pg.Replace("\r", "").Split('\n')
+                    .Select(BrailleEditorForm.FromBrf).ToList(), left, top)).ToList();
+                if (MessageBox.Show(owner, string.Format("พิมพ์ \"{0}\" {1} หน้า ผ่านไดรเวอร์ของ \"{2}\"?", title, pagesDots.Count, _settings.Embosser),
+                        Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+                DriverPrinter.Print(_settings.Embosser, title, pagesDots);
+                return;
+            }
             var job = Embossers.Job(model, brf, cells, lines, _settings.Duplex, 1, false);
             int pages = brf.Count(ch => ch == '\f') + 1;
             if (MessageBox.Show(owner, string.Format("ส่งภาพนูน \"{0}\" {1} หน้า ไปยัง \"{2}\"?", title, pages, _settings.Embosser),
