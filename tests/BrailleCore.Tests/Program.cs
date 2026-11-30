@@ -595,6 +595,7 @@ BackTests.Run(t, seg);
 LanguageTests.Run(t, seg);
 GraphicTests.Run(t, seg);
 MixedBackTests.Run(t, seg);
+BookTests.Run(t, seg);
 
 return t.Summary();
 

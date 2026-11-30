@@ -70,14 +70,26 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 		self.lines = h.addLabeledControl(_("Lines per page (0 = from the selected paper)"),
 			nvdaControls.SelectOnFocusSpinCtrl, min=0, max=200, initial=c["lines"])
 
-		# Translators: margin labels (lines at the top/bottom, characters at the left/right).
-		self.marginTop = h.addLabeledControl(_("Top margin (lines)"), nvdaControls.SelectOnFocusSpinCtrl, min=0, max=20, initial=c["marginTop"])
+		# Flexible layout: where the text sits; the margin on the other side takes the rest.
+		k = 1 if thai else 2
+		# Translators: label of the horizontal position of the text on the page.
+		self.hAlign = h.addLabeledControl(_("Text position across the page"), wx.Choice, choices=[a[k] for a in logic.H_ALIGNS])
+		self.hAlign.SetSelection(next((i for i, a in enumerate(logic.H_ALIGNS) if a[0] == c["hAlign"]), 0))
 		# Translators: margin label.
-		self.marginBottom = h.addLabeledControl(_("Bottom margin (lines)"), nvdaControls.SelectOnFocusSpinCtrl, min=0, max=20, initial=c["marginBottom"])
-		# Translators: margin label.
-		self.marginLeft = h.addLabeledControl(_("Left margin (characters)"), nvdaControls.SelectOnFocusSpinCtrl, min=0, max=20, initial=c["marginLeft"])
-		# Translators: margin label.
-		self.marginRight = h.addLabeledControl(_("Right margin (characters)"), nvdaControls.SelectOnFocusSpinCtrl, min=0, max=20, initial=c["marginRight"])
+		self.marginLeft = h.addLabeledControl(_("Left margin (characters)"), nvdaControls.SelectOnFocusSpinCtrl, min=0, max=60, initial=c["marginLeft"])
+		# Translators: label of the vertical position of the text on the page.
+		self.vAlign = h.addLabeledControl(_("Text position down the page"), wx.Choice, choices=[a[k] for a in logic.V_ALIGNS])
+		self.vAlign.SetSelection(next((i for i, a in enumerate(logic.V_ALIGNS) if a[0] == c["vAlign"]), 0))
+		# Translators: margin label (lines).
+		self.marginTop = h.addLabeledControl(_("Top margin (lines)"), nvdaControls.SelectOnFocusSpinCtrl, min=0, max=40, initial=c["marginTop"])
+		# Translators: label of the read-only line that shows the page layout (text size and the four margins).
+		self.fitInfo = h.addLabeledControl(_("Page layout"), wx.TextCtrl, style=wx.TE_READONLY)
+		for ctl in (self.hAlign, self.vAlign):
+			ctl.Bind(wx.EVT_CHOICE, lambda e: self._show_fit())
+		for ctl in (self.marginLeft, self.marginTop, self.width, self.lines):
+			ctl.Bind(wx.EVT_SPINCTRL, lambda e: self._show_fit())
+		self.paper.Bind(wx.EVT_CHOICE, lambda e: (self.on_paper(e), self._show_fit()))
+		self._show_fit()
 
 		# Translators: label of the page number position choice.
 		self.pageNumbers = h.addLabeledControl(_("Braille page &numbers"), wx.Choice, choices=[
@@ -101,7 +113,6 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 			_("top right of each braille page"),
 			# Translators: print page reference option.
 			_("both")])
-		self.paper.Bind(wx.EVT_CHOICE, self.on_paper)
 		# Translators: label of the formatting choice.
 		self.format = h.addLabeledControl(_("&Formatting"), wx.Choice, choices=[
 			# Translators: formatting option (the default).
@@ -165,11 +176,28 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 		"""A paper type brings its own well-centred margins; characters and lines follow the paper again."""
 		top, bottom, left, right = logic.PAPERS[self.paper.GetSelection()][3]
 		self.marginTop.SetValue(top)
-		self.marginBottom.SetValue(bottom)
 		self.marginLeft.SetValue(left)
-		self.marginRight.SetValue(right)
+		self.hAlign.SetSelection(0)
+		self.vAlign.SetSelection(0)
 		self.width.SetValue(0)
 		self.lines.SetValue(0)
+
+	def _fit(self):
+		return logic.page_fit(logic.PAPERS[self.paper.GetSelection()][0], self.width.GetValue(), self.lines.GetValue(),
+			logic.H_ALIGNS[self.hAlign.GetSelection()][0], logic.V_ALIGNS[self.vAlign.GetSelection()][0],
+			self.marginLeft.GetValue(), self.marginTop.GetValue())
+
+	def _show_fit(self):
+		h = logic.H_ALIGNS[self.hAlign.GetSelection()][0]
+		v = logic.V_ALIGNS[self.vAlign.GetSelection()][0]
+		self.marginLeft.Enable(h == "Custom")
+		self.marginTop.Enable(v == "Custom")
+		f = self._fit()
+		if h != "Custom":
+			self.marginLeft.SetValue(f["left"])
+		if v != "Custom":
+			self.marginTop.SetValue(f["top"])
+		self.fitInfo.SetValue(logic.describe_fit(f, self._thai))
 
 	def on_test(self, evt):
 		if plugin is None:
@@ -233,10 +261,13 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 		c["format"] = logic.FORMAT_MODES[self.format.GetSelection()]
 		c["runningHead"] = self.runningHead.GetValue().strip()
 		c["runningHeadFirstPage"] = self.runningHeadFirstPage.GetValue()
+		f = self._fit()
+		c["hAlign"] = logic.H_ALIGNS[self.hAlign.GetSelection()][0]
+		c["vAlign"] = logic.V_ALIGNS[self.vAlign.GetSelection()][0]
 		c["marginTop"] = self.marginTop.GetValue()
-		c["marginBottom"] = self.marginBottom.GetValue()
 		c["marginLeft"] = self.marginLeft.GetValue()
-		c["marginRight"] = self.marginRight.GetValue()
+		c["marginBottom"] = f["bottom"]
+		c["marginRight"] = f["right"]
 		c["spaceWords"] = self.spaceWords.GetValue()
 		c["reviewMarks"] = self.reviewMarks.GetValue()
 		c["serverPath"] = self.serverPath.GetValue().strip()

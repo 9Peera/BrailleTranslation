@@ -56,7 +56,13 @@ namespace ThaiBraille.WordAddin.Logic
         public int MaxCells, MaxLines;
         public bool Duplex;
         public EmbosserPaper[] Papers;
-        public bool SendsLayout { get { return Generation >= 3; } }
+        public bool SendsLayout { get { return Generation >= 3 && Protocol == "index"; } }
+        /// <summary>How a job reaches the embosser: "index" (BRF + Index ESC D layout), "panel" (BRF as text; page size
+        /// set on the embosser's panel), "driver" (braille drawn as dots through the Windows printer driver, e.g. ViewPlus).</summary>
+        public string Protocol = "index";
+        /// <summary>Maker, for grouping the list in settings.</summary>
+        public string Maker = "Index Braille";
+        public bool ThroughDriver { get { return Protocol == "driver"; } }
         public override string ToString() { return Name; }
     }
 
@@ -130,6 +136,35 @@ namespace ThaiBraille.WordAddin.Logic
             return new EmbosserModel { Id = id, Name = name, Generation = gen, MaxCells = maxCells, MaxLines = maxLines, Duplex = duplex, Papers = papers };
         }
 
+        /// <summary>An embosser that takes BRF as text, with its page size set on its own panel.</summary>
+        private static EmbosserModel Panel(string maker, string id, string name, int maxCells, int maxLines, bool duplex, EmbosserPaper[] papers)
+        {
+            return new EmbosserModel { Id = id, Name = name, Generation = 0, MaxCells = maxCells, MaxLines = maxLines, Duplex = duplex, Papers = papers, Protocol = "panel", Maker = maker };
+        }
+
+        /// <summary>An embosser printed through its Windows driver (braille drawn as dots, the driver embosses black).</summary>
+        private static EmbosserModel Driver(string maker, string id, string name, bool duplex, EmbosserPaper[] papers)
+        {
+            return new EmbosserModel { Id = id, Name = name, Generation = 0, MaxCells = 80, MaxLines = 60, Duplex = duplex, Papers = papers, Protocol = "driver", Maker = maker };
+        }
+
+        /// <summary>Tractor and sheet papers together (embossers that take both).</summary>
+        private static readonly EmbosserPaper[] AnyPaper = Tractor.Concat(Sheet.Where(p => !p.Booklet)).GroupBy(p => p.Id).Select(g => g.First()).ToArray();
+
+        private static readonly EmbosserPaper[] SheetOnly = Sheet.Where(p => !p.Booklet).ToArray();
+
+        /// <summary>Sheet papers a Windows-driver embosser prints on (the driver sets the paper).</summary>
+        private static readonly EmbosserPaper[] DriverPaper =
+        {
+            new EmbosserPaper("letter", "Letter 8.5 × 11 นิ้ว", 8.5 * In, 11 * In, 32, 25),
+            new EmbosserPaper("a4", "A4 (210 × 297 มม.)", 210, 297, 30, 27),
+            new EmbosserPaper("11.5x11", "กระดาษอักษรเบรลล์ 11.5 × 11 นิ้ว", 11.5 * In, 11 * In, 40, 25),
+            new EmbosserPaper("11x11.5", "กระดาษอักษรเบรลล์ 11 × 11.5 นิ้ว", 11 * In, 11.5 * In, 40, 26),
+            new EmbosserPaper("legal", "Legal 8.5 × 14 นิ้ว", 8.5 * In, 14 * In, 32, 32),
+            new EmbosserPaper("tabloid", "11 × 17 นิ้ว", 11 * In, 17 * In, 40, 40),
+            new EmbosserPaper("a3", "A3 (297 × 420 มม.)", 297, 420, 44, 40),
+        };
+
         public static readonly EmbosserModel[] All =
         {
             M("generic", "ส่งออกเป็นไฟล์อักษรเบรลล์", 0, 200, 200, false, FilePapers),
@@ -150,6 +185,44 @@ namespace ThaiBraille.WordAddin.Logic
             M("index-everest-d-v2", "Index Everest-D V2", 2, 42, 41, true, Sheet),
             M("index-4x4-pro-v2", "Index 4X4 PRO V2", 2, 42, 30, true, FourByFour),
             M("index-basic-blue-bar", "Index Basic (Blue-Bar)", 0, 42, 30, false, Tractor),
+
+            // Braillo (Norway): production embossers, page size set on the embosser
+            Panel("Braillo", "braillo-200", "Braillo 200", 42, 40, true, Tractor),
+            Panel("Braillo", "braillo-270", "Braillo 270", 42, 40, true, Tractor),
+            Panel("Braillo", "braillo-300-s2", "Braillo 300 S2", 42, 40, true, Tractor),
+            Panel("Braillo", "braillo-400-s", "Braillo 400 S", 42, 40, true, Tractor),
+            Panel("Braillo", "braillo-400-sr", "Braillo 400 SR", 42, 40, true, Tractor),
+            Panel("Braillo", "braillo-440-sw", "Braillo 440 SW / SWSF", 42, 40, true, Tractor),
+            Panel("Braillo", "braillo-650-sf", "Braillo 650 SF / PE", 42, 40, true, Tractor),
+            Panel("Braillo", "braillo-other", "Braillo (รุ่นอื่น)", 42, 40, true, Tractor),
+
+            // Enabling Technologies (USA)
+            Panel("Enabling Technologies", "et-romeo-60", "Enabling Technologies Romeo 60", 44, 40, false, AnyPaper),
+            Panel("Enabling Technologies", "et-romeo-attache", "Enabling Technologies Romeo Attaché / Attaché Pro", 44, 40, false, SheetOnly),
+            Panel("Enabling Technologies", "et-juliet-120", "Enabling Technologies Juliet 120", 44, 40, true, AnyPaper),
+            Panel("Enabling Technologies", "et-juliet-classic", "Enabling Technologies Juliet Classic / Pro 60", 44, 40, true, AnyPaper),
+            Panel("Enabling Technologies", "et-trident", "Enabling Technologies Trident", 44, 40, true, AnyPaper),
+            Panel("Enabling Technologies", "et-bookmaker", "Enabling Technologies BookMaker", 44, 40, true, SheetOnly),
+            Panel("Enabling Technologies", "et-thomas", "Enabling Technologies Thomas / Thomas Pro", 44, 40, false, AnyPaper),
+            Panel("Enabling Technologies", "et-marathon", "Enabling Technologies Marathon", 44, 40, true, AnyPaper),
+            Panel("Enabling Technologies", "et-phoenix", "Enabling Technologies Phoenix Gold / Silver", 44, 40, true, AnyPaper),
+
+            // ViewPlus (USA): printed through the Windows driver; the driver sets paper and two-sided printing
+            Driver("ViewPlus", "viewplus-columbia", "ViewPlus Columbia", true, DriverPaper),
+            Driver("ViewPlus", "viewplus-delta", "ViewPlus Delta", true, DriverPaper),
+            Driver("ViewPlus", "viewplus-elite", "ViewPlus Elite 150 / 200", true, DriverPaper),
+            Driver("ViewPlus", "viewplus-premier", "ViewPlus Premier 80 / 100", false, DriverPaper),
+            Driver("ViewPlus", "viewplus-max", "ViewPlus Max / Pro Gen II", false, DriverPaper),
+            Driver("ViewPlus", "viewplus-spotdot", "ViewPlus SpotDot (สีและอักษรเบรลล์)", true, DriverPaper),
+            Driver("ViewPlus", "viewplus-emfuse", "ViewPlus EmFuse (สีและอักษรเบรลล์)", true, DriverPaper),
+            Driver("ViewPlus", "viewplus-emprint", "ViewPlus EmPrint", false, DriverPaper),
+
+            // others that take BRF as text
+            Panel("Harpo", "harpo-mountbatten", "Harpo Mountbatten Brailler", 42, 40, false, SheetOnly),
+            Panel("Nippon Telesoft", "nippon-esa721", "Nippon Telesoft ESA721 / ESA600G", 42, 40, true, AnyPaper),
+            Panel("Thiel", "thiel-impacto", "Thiel Impacto / Beta-X3", 42, 40, true, Tractor),
+            Panel("อื่นๆ", "other-brf", "เครื่องพิมพ์อักษรเบรลล์อื่นที่รับไฟล์ BRF (ตั้งขนาดหน้าที่เครื่อง)", 60, 60, true, AnyPaper),
+            Driver("อื่นๆ", "other-driver", "เครื่องพิมพ์อักษรเบรลล์อื่นที่พิมพ์ผ่านไดรเวอร์ Windows (วาดจุด)", true, DriverPaper),
         };
 
         public static EmbosserModel Find(string id)
@@ -195,6 +268,7 @@ namespace ThaiBraille.WordAddin.Logic
         /// <summary>Bytes for one print job and how many times to send them (copies the embosser cannot count itself).</summary>
         public static (byte[] Data, int Sends) Job(EmbosserModel m, string brf, int cells, int lines, bool duplex, int copies, bool booklet = false)
         {
+            if (m.ThroughDriver) throw new InvalidOperationException(m.Name + " พิมพ์ผ่านไดรเวอร์ Windows (DriverPrinter)");
             copies = Math.Max(1, copies);
             Check(m, brf, cells, lines);
             var sb = new StringBuilder();

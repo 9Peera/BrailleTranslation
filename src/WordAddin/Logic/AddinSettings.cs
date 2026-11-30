@@ -9,7 +9,11 @@ namespace ThaiBraille.WordAddin.Logic
     /// <summary>Word add-in settings. Stored as strings (HKCU\Software\ThaiBrailleStudio\Word) by SettingsStore.</summary>
     public sealed class AddinSettings
     {
-        public string Table = "th-g1.utb";          // ไทยเกรด 1 + อังกฤษ UEB เกรด 1 is the default (Translations)
+        public string Table = "th-g1.utb";
+        /// <summary>Book settings for documents that keep none of their own (Notepad, Notepad++); producer etc. for all.</summary>
+        public BookSettings Book = new BookSettings();
+        /// <summary>Word: use the document's heading, list and quote styles for the braille layout.</summary>
+        public bool UseWordStyles = true;          // ไทยเกรด 1 + อังกฤษ UEB เกรด 1 is the default (Translations)
         public string ThaiTable = "th-g1.utb";      // Thai words when the main language is another one
         public string Paper = "a4";                  // file paper type (also the ink print size)
         public int Width;                            // 0 = from paper
@@ -17,8 +21,10 @@ namespace ThaiBraille.WordAddin.Logic
         public int Indent = 2;
         public string PageNumbers = "TopLeft";       // braille page number: top left by default
         public string PrintPages = "TopCorner";      // print page references ([[หน้า n]] markers): top right
-        public int MarginTop = 1, MarginBottom;      // lines (defaults: A4)
-        public int MarginLeft = 2, MarginRight = 1;  // cells
+        public int MarginTop = 1, MarginBottom;      // lines (defaults: A4); Custom: the top margin chosen
+        public int MarginLeft = 2, MarginRight = 1;  // cells; Custom: the left margin chosen
+        /// <summary>Where the text sits on the page (PageFit.HAligns / VAligns); the other margin takes the rest.</summary>
+        public string HAlign = "Paper", VAlign = "Paper";
         public string PrintPageShortcut = DefaultPrintPageShortcut;
         public string ReportContact = "";            // remembered for the next problem report
         // ---- formatting (การจัดรูปแบบ)
@@ -106,6 +112,8 @@ namespace ThaiBraille.WordAddin.Logic
                 ["HeaderShortcut"] = HeaderShortcut ?? "",
                 ["MarginTop"] = MarginTop.ToString(ci), ["MarginBottom"] = MarginBottom.ToString(ci),
                 ["MarginLeft"] = MarginLeft.ToString(ci), ["MarginRight"] = MarginRight.ToString(ci),
+                ["HAlign"] = HAlign ?? "Paper", ["VAlign"] = VAlign ?? "Paper",
+                ["Book"] = (Book ?? new BookSettings()).Serialize(), ["UseWordStyles"] = UseWordStyles ? "1" : "0",
             };
         }
 
@@ -130,6 +138,8 @@ namespace ThaiBraille.WordAddin.Logic
             if (d.TryGetValue("EmbosserModel", out v)) s.EmbosserId = Embossers.Find(v).Id;
             if (d.TryGetValue("EmbosserPaper", out v)) s.EmbosserPaper = Embossers.FindPaper(Embossers.Find(s.EmbosserId), v).Id;
             s.Duplex = Bool(d, "Duplex", false);
+            if (d.TryGetValue("Book", out v)) s.Book = BookSettings.Parse(v);
+            s.UseWordStyles = Bool(d, "UseWordStyles", true);
             if (d.TryGetValue("OcrEngine", out v) && Array.IndexOf(OcrEngines, v) >= 0) s.OcrEngine = v;
             if (d.TryGetValue("OcrUrl", out v)) s.OcrUrl = (v ?? "").Trim();
             if (d.TryGetValue("OcrModel", out v)) s.OcrModel = (v ?? "").Trim();
@@ -151,6 +161,10 @@ namespace ThaiBraille.WordAddin.Logic
                 s.MarginLeft = Int(d, "MarginLeft", 0, 0, 20); s.MarginRight = Int(d, "MarginRight", 0, 0, 20);
             }
             else s.UsePaperMargins();        // settings from before margins existed
+            if (d.TryGetValue("HAlign", out v) && Array.IndexOf(PageFit.HAligns, v) >= 0) s.HAlign = v;
+            else if (d.ContainsKey("MarginLeft")) s.FromFixedMargins(true, false);     // settings from before aligned layout
+            if (d.TryGetValue("VAlign", out v) && Array.IndexOf(PageFit.VAligns, v) >= 0) s.VAlign = v;
+            else if (d.ContainsKey("MarginTop")) s.FromFixedMargins(false, true);
             return s;
         }
 
@@ -171,11 +185,33 @@ namespace ThaiBraille.WordAddin.Logic
         public EmbosserModel Model { get { return Embossers.Find(EmbosserId); } }
 
         /// <summary>Characters of text per line: the explicit value, else what the paper holds inside the margins.</summary>
-        public int TextCells { get { return Width > 0 ? Width : Math.Max(1, SelectedPaper.Cells - MarginLeft - MarginRight); } }
-        public int TextLines { get { return Lines > 0 ? Lines : Math.Max(1, SelectedPaper.Lines - MarginTop - MarginBottom); } }
+        public int TextCells { get { return Fit().Cells; } }
+        public int TextLines { get { return Fit().Lines; } }
+
+        /// <summary>The page as laid out: text size and the four margins, from the paper, the size and the alignment.</summary>
+        public PageFit.Layout Fit()
+        {
+            return PageFit.Compute(SelectedPaper, Width, Lines, HAlign, VAlign, MarginLeft, MarginTop);
+        }
+
+        /// <summary>Old settings kept four fixed margins: keep the text where it was (custom left/top, same size).</summary>
+        private void FromFixedMargins(bool horizontal, bool vertical)
+        {
+            var p = SelectedPaper;
+            if (horizontal)
+            {
+                HAlign = "Custom";
+                if (Width == 0 && MarginLeft + MarginRight != p.Left + p.Right) Width = Math.Max(1, p.Cells - MarginLeft - MarginRight);
+            }
+            if (vertical)
+            {
+                VAlign = "Custom";
+                if (Lines == 0 && MarginTop + MarginBottom != p.Top + p.Bottom) Lines = Math.Max(1, p.Lines - MarginTop - MarginBottom);
+            }
+        }
         /// <summary>Whole line / page including the margins (what the embosser is set to).</summary>
-        public int EffectiveCells { get { return MarginLeft + TextCells + MarginRight; } }
-        public int EffectiveLines { get { return MarginTop + TextLines + MarginBottom; } }
+        public int EffectiveCells { get { var f = Fit(); return f.Left + f.Cells + f.Right; } }
+        public int EffectiveLines { get { var f = Fit(); return f.Top + f.Lines + f.Bottom; } }
         public bool Booklet { get { return SelectedPaper.Booklet; } }
 
         /// <summary>The profile sent to the BrailleCore service.</summary>
@@ -192,9 +228,79 @@ namespace ThaiBraille.WordAddin.Logic
                     { "collapseSpaces", CollapseSpaces }, { "tidyPunctuation", TidyPunctuation }, { "joinLines", JoinLines },
                     { "detectHeadings", DetectHeadings }, { "detectLists", DetectLists }, { "flushLeftShortLines", FlushLeftShortLines },
                 } : null,
-                MarginTop = MarginTop, MarginBottom = MarginBottom, MarginLeft = MarginLeft, MarginRight = MarginRight,
+                MarginTop = Fit().Top, MarginBottom = Fit().Bottom, MarginLeft = Fit().Left, MarginRight = Fit().Right,
                 Width = TextCells, Lines = TextLines,
             };
+        }
+    }
+
+    /// <summary>
+    /// Flexible page layout: the paper holds C cells × L lines; the text is W × H (0 = the paper's balanced size)
+    /// and sits left / centre / right (top / centre / bottom) or at a chosen margin; the margin on the other side
+    /// takes what is left, so the text never runs off the paper and moving it never changes its size.
+    /// </summary>
+    public static class PageFit
+    {
+        public static readonly string[] HAligns = { "Paper", "Centre", "Left", "Right", "Custom" };
+        public static readonly string[] HAlignNames =
+        {
+            "ขอบซ้ายตามกระดาษ ที่เหลือไปอยู่ขอบขวา (ค่าเริ่มต้น)", "กึ่งกลาง", "ชิดซ้าย (ที่เหลือไปอยู่ขอบขวา)",
+            "ชิดขวา (ที่เหลือไปอยู่ขอบซ้าย)", "กำหนดขอบซ้ายเอง (ที่เหลือไปอยู่ขอบขวา)",
+        };
+        public static readonly string[] VAligns = { "Paper", "Centre", "Top", "Bottom", "Custom" };
+        public static readonly string[] VAlignNames =
+        {
+            "ขอบบนตามกระดาษ ที่เหลือไปอยู่ขอบล่าง (ค่าเริ่มต้น)", "กึ่งกลาง", "ชิดบน (ที่เหลือไปอยู่ขอบล่าง)",
+            "ชิดล่าง (ที่เหลือไปอยู่ขอบบน)", "กำหนดขอบบนเอง (ที่เหลือไปอยู่ขอบล่าง)",
+        };
+
+        public struct Layout
+        {
+            public int Cells, Lines, Left, Right, Top, Bottom, PaperCells, PaperLines;
+            public bool Clamped;   // the size asked for was larger than the paper
+
+            /// <summary>"ข้อความ 40 × 26 · ขอบซ้าย 1 ขวา 1 บน 1 ล่าง 1 · กระดาษพิมพ์ได้ 42 × 28"</summary>
+            public string Describe()
+            {
+                return string.Format("ข้อความ {0} ตัวอักษร × {1} บรรทัด · ขอบซ้าย {2} ขวา {3} · ขอบบน {4} ล่าง {5} · กระดาษพิมพ์ได้ {6} × {7}",
+                    Cells, Lines, Left, Right, Top, Bottom, PaperCells, PaperLines)
+                    + (Clamped ? " — ขนาดที่ตั้งไว้เกินกระดาษ จึงลดให้พอดี" : "");
+            }
+        }
+
+        public static Layout Compute(EmbosserPaper p, int width, int lines, string hAlign, string vAlign, int customLeft, int customTop)
+        {
+            var f = new Layout { PaperCells = p.Cells, PaperLines = p.Lines };
+            int defW = p.Cells - p.Left - p.Right, defH = p.Lines - p.Top - p.Bottom;
+            f.Cells = width > 0 ? width : defW;
+            f.Lines = lines > 0 ? lines : defH;
+            if (f.Cells > p.Cells) { f.Cells = p.Cells; f.Clamped = true; }
+            if (f.Lines > p.Lines) { f.Lines = p.Lines; f.Clamped = true; }
+            f.Cells = Math.Max(1, f.Cells); f.Lines = Math.Max(1, f.Lines);
+            int a, b;
+            Place(p.Cells, f.Cells, hAlign, customLeft, p.Left, p.Right, defW, p.Booklet, out a, out b);
+            f.Left = a; f.Right = b;
+            Place(p.Lines, f.Lines, vAlign, customTop, p.Top, p.Bottom, defH, false, out a, out b);
+            f.Top = a; f.Bottom = b;
+            return f;
+        }
+
+        /// <summary>Margins before/after a text of <paramref name="size"/> on <paramref name="capacity"/>.</summary>
+        public static void Place(int capacity, int size, string align, int custom, int niceA, int niceB, int niceSize, bool binding, out int a, out int b)
+        {
+            int extra = Math.Max(0, capacity - size);
+            switch (align)
+            {
+                case "Left": case "Top": a = 0; break;
+                case "Right": case "Bottom": a = extra; break;
+                case "Centre": a = (extra + 1) / 2; break;
+                case "Custom": a = Math.Max(0, Math.Min(extra, custom)); break;
+                default:
+                    // the paper's own left (top) margin, binding side included for booklets; the other side takes the rest
+                    a = Math.Min(extra, niceA);
+                    break;
+            }
+            b = extra - a;
         }
     }
 }

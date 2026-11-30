@@ -244,6 +244,22 @@ public sealed class CoreService : IDisposable
         };
     }
 
+    private static BookOptions ParseBook(JsonObject b)
+    {
+        string? S(string k) => b[k]?.GetValue<string>() is string v && v.Trim().Length > 0 ? v.Trim() : null;
+        return new BookOptions
+        {
+            Cover = b["cover"]?.GetValue<bool>() ?? false,
+            Contents = b["contents"]?.GetValue<bool>() ?? false,
+            ContentsLevels = Math.Clamp(b["contentsLevels"]?.GetValue<int>() ?? 2, 1, 3),
+            VolumePages = Math.Clamp(b["volumePages"]?.GetValue<int>() ?? 0, 0, 1000),
+            RestartNumbers = b["restartNumbers"]?.GetValue<bool>() ?? false,
+            PrelimPrefix = S("prelimPrefix") ?? "ก",
+            Title = S("title"), Author = S("author"), Producer = S("producer"), Transcriber = S("transcriber"),
+            Proofreader = S("proofreader"), Year = S("year"), Note = S("note"),
+        };
+    }
+
     private static ThaiBraille.Core.Graphics.TactileOptions GraphicOptions(JsonObject p) => new()
     {
         Mode = Enum.Parse<ThaiBraille.Core.Graphics.TactileMode>(p["mode"]?.GetValue<string>() ?? "Auto", true),
@@ -447,6 +463,7 @@ public sealed class CoreService : IDisposable
         var r = engine.Translate(text, Rules(p, engine.Profile.Table), styles);
         if (Bool(p, "recordUses", true)) _userRules?.RecordUses(r.AppliedRuleIds.Where(id => id > 0));
 
+        var checks = Proofing.Check(r, engine.Profile);
         var pages = new JsonArray();
         var rendered = r.Document.Render(engine.Profile.ReviewMarks).ToList();
         int li = 0;
@@ -470,7 +487,11 @@ public sealed class CoreService : IDisposable
                     ["printPageChange"] = line.IsPrintPage ? true : null, ["graphic"] = line.IsGraphic ? true : null, ["printPage"] = line.PrintPage,
                     ["header"] = line.IsHeader ? true : null, ["paragraph"] = line.Paragraph });
             }
-            pages.Add(new JsonObject { ["number"] = page.Number, ["lines"] = lines });
+            pages.Add(new JsonObject
+            {
+                ["number"] = page.Number, ["lines"] = lines, ["label"] = page.Label, ["volume"] = page.Volume,
+                ["prelim"] = page.Prelim ? true : null,
+            });
         }
 
         var outputs = p["outputs"] as JsonArray;
@@ -485,12 +506,24 @@ public sealed class CoreService : IDisposable
                     ["start"] = f.Start, ["length"] = f.Length, ["text"] = f.Text, ["kind"] = "format",
                     ["flags"] = new JsonArray((JsonNode)f.Flag),
                 }))
+                // the check before printing (words cut mid-word, untranslatable characters, print pages, pictures, volumes)
+                .Concat(checks.Select(c => (JsonNode)new JsonObject
+                {
+                    ["start"] = Math.Max(0, c.Start), ["length"] = c.Length, ["text"] = c.Message, ["kind"] = "check",
+                    ["flags"] = new JsonArray((JsonNode)("Check" + c.Kind)), ["page"] = c.Page,
+                }))
                 .OrderBy(n => n!["start"]!.GetValue<int>()).ToArray()),
             ["appliedRuleIds"] = new JsonArray(r.AppliedRuleIds.Select(x => (JsonNode)x).ToArray()),
+            ["volumes"] = new JsonArray(r.Document.Volumes.Select(v => (JsonNode)new JsonObject
+            {
+                ["number"] = v.Number, ["firstPage"] = v.FirstPage, ["pages"] = v.PageCount,
+                ["firstBraille"] = v.FirstBraille, ["lastBraille"] = v.LastBraille, ["firstPrint"] = v.FirstPrint, ["lastPrint"] = v.LastPrint,
+                ["brf"] = Want("brf") && r.Document.Volumes.Count > 1 ? BrailleWriters.ToBrf(r.Document, v.FirstPage, v.PageCount) : null,
+            }).ToArray()),
             ["stats"] = new JsonObject
             {
                 ["pages"] = r.Document.Pages.Count, ["lines"] = r.Document.AllLines.Count(),
-                ["longWordSplits"] = r.Document.LongWordSplits, ["hardSplits"] = r.Document.HardSplits,
+                ["longWordSplits"] = r.Document.LongWordSplits, ["hardSplits"] = r.Document.HardSplits, ["checks"] = checks.Count,
                 ["normalized"] = new JsonArray(r.Normalized.Changes.Select(c => (JsonNode)c).ToArray()),
                 ["format"] = new JsonObject
                 {
@@ -615,6 +648,7 @@ public sealed class CoreService : IDisposable
                     .Where(o => o.Key.Length > 0).ToList() ?? (IReadOnlyList<FormatOverride>)Array.Empty<FormatOverride>(),
                 RunningHead = pr["runningHead"]?.GetValue<string>(),
                 RunningHeadFirstPage = pr["runningHeadFirstPage"]?.GetValue<bool>() ?? false,
+                Book = pr["book"] is JsonObject bk ? ParseBook(bk) : p.Book,
             };
             if (pr["paper"]?.GetValue<string>() is string paper)
             {

@@ -30,7 +30,7 @@ typedef void(__cdecl* PFUNCPLUGINCMD)();
 struct FuncItem { wchar_t _itemName[64]; PFUNCPLUGINCMD _pFunc; int _cmdID; bool _init2Check; ShortcutKey* _pShKey; };
 
 static NppData npp;
-static const int kCommands = 12;
+static const int kCommands = 13;
 static FuncItem funcs[kCommands];
 static ShortcutKey keyPreview = { true, true, true, 'B' };   // Ctrl+Alt+Shift+B
 static ShortcutKey keyPrintPage = { true, true, true, 'P' }; // Ctrl+Alt+Shift+P (change in Settings > Shortcut Mapper)
@@ -260,6 +260,7 @@ static void __cdecl CmdInk() { Run(L"ink", true); }
 static void __cdecl CmdSaveBrf() { Run(L"save-brf", true); }
 static void __cdecl CmdSavePef() { Run(L"save-pef", true); }
 static void __cdecl CmdSettings() { RunStudio(L"--mode settings"); }
+static void __cdecl CmdBook() { RunStudio(L"--mode book"); }
 static void __cdecl CmdAbout() { RunStudio(L"--mode about"); }
 
 static void Set(int i, const wchar_t* name, PFUNCPLUGINCMD f, ShortcutKey* key = nullptr)
@@ -283,9 +284,10 @@ extern "C" __declspec(dllexport) void setInfo(NppData data)
     Set(6, L"พิมพ์เครื่องพิมพ์ปกติ", CmdInk);
     Set(7, L"บันทึก BRF...", CmdSaveBrf);
     Set(8, L"บันทึก PEF...", CmdSavePef);
-    Set(9, L"ตั้งค่า...", CmdSettings);
-    Set(10, L"แจ้งปัญหา...", CmdReport);
-    Set(11, L"เกี่ยวกับ", CmdAbout);
+    Set(9, L"หนังสือ (ปก สารบัญ แบ่งเล่ม)...", CmdBook);
+    Set(10, L"ตั้งค่า...", CmdSettings);
+    Set(11, L"แจ้งปัญหา...", CmdReport);
+    Set(12, L"เกี่ยวกับ", CmdAbout);
 }
 
 extern "C" __declspec(dllexport) FuncItem* getFuncsArray(int* count) { *count = kCommands; return funcs; }

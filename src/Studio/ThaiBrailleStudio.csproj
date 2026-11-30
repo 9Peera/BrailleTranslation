@@ -21,6 +21,7 @@
     <Compile Include="..\BrailleCore.Client\BrailleCoreClient.cs" Link="Shared\BrailleCoreClient.cs" />
     <Compile Include="..\WordAddin\BrailleHost.cs" Link="Shared\BrailleHost.cs" />
     <Compile Include="..\WordAddin\RawPrinter.cs" Link="Shared\RawPrinter.cs" />
+    <Compile Include="..\WordAddin\DriverPrinter.cs" Link="Shared\DriverPrinter.cs" />
     <Compile Include="..\WordAddin\SettingsStore.cs" Link="Shared\SettingsStore.cs" />
     <Compile Include="..\WordAddin\Logic\*.cs" Link="Shared\Logic\%(Filename)%(Extension)" />
     <Compile Include="..\WordAddin\UI\*.cs" Link="Shared\UI\%(Filename)%(Extension)" />

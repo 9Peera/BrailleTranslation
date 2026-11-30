@@ -17,10 +17,13 @@ namespace ThaiBraille.WordAddin.UI
         private readonly ComboBox _langGrade = Combo(new string[0]);
         private readonly TextBox _transInfo = new TextBox { ReadOnly = true, Multiline = true, Height = 44, Width = 420, TabStop = true, BorderStyle = BorderStyle.None };
         private readonly Func<string, string, string> _sample;
+        private readonly BookSettings _s0Book;   // kept as it is (edited in the หนังสือ window)
         private readonly NumericUpDown _width = Num(0, 200);
         private readonly NumericUpDown _lines = Num(0, 200);
         private readonly NumericUpDown _indent = Num(0, 10);
-        private readonly NumericUpDown _mTop = Num(0, 20), _mBottom = Num(0, 20), _mLeft = Num(0, 20), _mRight = Num(0, 20);
+        private readonly NumericUpDown _mTop = Num(0, 40), _mLeft = Num(0, 60);
+        // flexible layout: where the text sits; the margin on the other side takes the rest
+        private readonly ComboBox _hAlign = Combo(PageFit.HAlignNames), _vAlign = Combo(PageFit.VAlignNames);
         private readonly ComboBox _pageNumbers = Combo(AddinSettings.PageNumberNames);
         private readonly ComboBox _printPages = Combo(AddinSettings.PrintPageNames);
         private readonly TextBox _shortcut = new TextBox { Width = 200, ShortcutsEnabled = false };
@@ -42,6 +45,7 @@ namespace ThaiBraille.WordAddin.UI
         private readonly CheckBox _rHead = new CheckBox { Text = "หาหัวเรื่องอัตโนมัติ (บทที่ …, ชื่อเรื่อง, 1.1 …)", AutoSize = true };
         private readonly CheckBox _rList = new CheckBox { Text = "หารายการข้อ (1. ๑. ก. - •): ข้อแรกเซลล์ที่ 1 บรรทัดต่อเซลล์ที่ 3", AutoSize = true };
         private readonly CheckBox _rBlock = new CheckBox { Text = "ข้อความที่ไม่ใช่ย่อหน้า (บรรทัดสั้น) ชิดซ้าย", AutoSize = true };
+        private readonly CheckBox _wordStyles = new CheckBox { Text = "Word: ใช้สไตล์หัวเรื่อง รายการ และข้อความอ้างอิงของเอกสาร", AutoSize = true };
         private readonly TextBox _head = new TextBox { Width = 320 };
         private readonly CheckBox _headTitle = new CheckBox { Text = "ใช้ชื่อเรื่องของเอกสาร Word เป็นหัวกระดาษ เมื่อไม่ได้พิมพ์ไว้", AutoSize = true };
         private readonly CheckBox _headFirst = new CheckBox { Text = "แสดงหัวกระดาษในหน้าแรกด้วย", AutoSize = true };
@@ -63,6 +67,7 @@ namespace ThaiBraille.WordAddin.UI
             Func<string, string, string> sample = null)
         {
             _sample = sample;
+            _s0Book = s.Book;
             Text = "ตั้งค่า Thai Braille Studio";
             Font = new Font("Tahoma", 10f);
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
@@ -76,7 +81,9 @@ namespace ThaiBraille.WordAddin.UI
             _inkPaper = s.Paper;
             _reportContact = s.ReportContact;
             _width.Value = s.Width; _lines.Value = s.Lines; _indent.Value = s.Indent;
-            _mTop.Value = s.MarginTop; _mBottom.Value = s.MarginBottom; _mLeft.Value = s.MarginLeft; _mRight.Value = s.MarginRight;
+            _mTop.Value = Math.Min(_mTop.Maximum, s.MarginTop); _mLeft.Value = Math.Min(_mLeft.Maximum, s.MarginLeft);
+            _hAlign.SelectedIndex = Math.Max(0, Array.IndexOf(PageFit.HAligns, s.HAlign));
+            _vAlign.SelectedIndex = Math.Max(0, Array.IndexOf(PageFit.VAligns, s.VAlign));
             _pageNumbers.SelectedIndex = Math.Max(0, Array.IndexOf(AddinSettings.PageNumberModes, s.PageNumbers));
             _printPages.SelectedIndex = Math.Max(0, Array.IndexOf(AddinSettings.PrintPageModes, s.PrintPages));
             _shortcut.Text = s.PrintPageShortcut ?? "";
@@ -92,6 +99,7 @@ namespace ThaiBraille.WordAddin.UI
             _format.SelectedIndex = Math.Max(0, Array.IndexOf(AddinSettings.FormatModes, s.Format));
             _rSpaces.Checked = s.CollapseSpaces; _rPunct.Checked = s.TidyPunctuation; _rJoin.Checked = s.JoinLines;
             _rHead.Checked = s.DetectHeadings; _rList.Checked = s.DetectLists; _rBlock.Checked = s.FlushLeftShortLines;
+            _wordStyles.Checked = s.UseWordStyles;
             _format.SelectedIndexChanged += (o, e) => ShowRules();
             ShowRules();
             _head.Text = s.RunningHead ?? "";
@@ -107,7 +115,9 @@ namespace ThaiBraille.WordAddin.UI
             _duplex.Checked = s.Duplex;
             _model.SelectedIndexChanged += (o, e) => FillPapers(null);
             _embPaper.SelectedIndexChanged += (o, e) => OnPaperChanged();
-            foreach (var n in new[] { _mTop, _mBottom, _mLeft, _mRight, _width, _lines }) n.ValueChanged += (o, e) => ShowPaperInfo();
+            foreach (var n in new[] { _mTop, _mLeft, _width, _lines }) n.ValueChanged += (o, e) => ShowPaperInfo();
+            _hAlign.SelectedIndexChanged += (o, e) => ShowPaperInfo();
+            _vAlign.SelectedIndexChanged += (o, e) => ShowPaperInfo();
             _copies.Value = Math.Max(1, s.Copies);
             _server.Text = s.ServerPath ?? "";
             _ocr.SelectedIndex = Math.Max(0, Array.IndexOf(AddinSettings.OcrEngines, s.OcrEngine));
@@ -130,16 +140,17 @@ namespace ThaiBraille.WordAddin.UI
             Row(t, "", _duplex);
             Row(t, "ตัวอักษรต่อบรรทัด (0 = ตามกระดาษที่เลือก) (&C)", _width);
             Row(t, "บรรทัดต่อหน้า (0 = ตามกระดาษที่เลือก) (&L)", _lines);
-            Row(t, "ระยะขอบบน (บรรทัด) (&B)", _mTop);
-            Row(t, "ระยะขอบล่าง (บรรทัด) (&X)", _mBottom);
+            Row(t, "ตำแหน่งข้อความแนวนอน (&V)", _hAlign);
             Row(t, "ระยะขอบซ้าย (ตัวอักษร) (&Z)", _mLeft);
-            Row(t, "ระยะขอบขวา (ตัวอักษร) (&V)", _mRight);
+            Row(t, "ตำแหน่งข้อความแนวตั้ง (&X)", _vAlign);
+            Row(t, "ระยะขอบบน (บรรทัด) (&B)", _mTop);
             Row(t, "ย่อหน้า (ตัวอักษร) (&N)", _indent);
             Row(t, "ตำแหน่งเลขหน้าอักษรเบรลล์ (&U)", _pageNumbers);
             Row(t, "ตำแหน่งหน้าอ้างอิงตาดี (&F)", _printPages);
             if (showShortcut) Row(t, "คีย์ลัดแทรกหน้าอ้างอิงตาดีใน Word (&H)", _shortcut);
             Row(t, "การจัดรูปแบบ (&J)", _format);
             foreach (var r in new[] { _rSpaces, _rPunct, _rJoin, _rHead, _rList, _rBlock }) Row(t, "", r);
+            Row(t, "", _wordStyles);
             Row(t, "หัวกระดาษ (&Q)", _head);
             if (showShortcut) Row(t, "", _headTitle);
             Row(t, "", _headFirst);
@@ -255,12 +266,14 @@ namespace ThaiBraille.WordAddin.UI
             return new AddinSettings
             {
                 Table = SelectedTable(), ThaiTable = SelectedThaiTable(), Paper = ink,
-                MarginTop = (int)_mTop.Value, MarginBottom = (int)_mBottom.Value, MarginLeft = (int)_mLeft.Value, MarginRight = (int)_mRight.Value,
+                MarginTop = (int)_mTop.Value, MarginLeft = (int)_mLeft.Value,
+                HAlign = PageFit.HAligns[Math.Max(0, _hAlign.SelectedIndex)], VAlign = PageFit.VAligns[Math.Max(0, _vAlign.SelectedIndex)],
                 PrintPages = AddinSettings.PrintPageModes[Math.Max(0, _printPages.SelectedIndex)], PrintPageShortcut = _shortcut.Text.Trim(),
                 ReportContact = _reportContact ?? "",
                 Format = AddinSettings.FormatModes[Math.Max(0, _format.SelectedIndex)],
                 CollapseSpaces = _rSpaces.Checked, TidyPunctuation = _rPunct.Checked, JoinLines = _rJoin.Checked,
                 DetectHeadings = _rHead.Checked, DetectLists = _rList.Checked, FlushLeftShortLines = _rBlock.Checked,
+                UseWordStyles = _wordStyles.Checked, Book = _s0Book,
                 RunningHead = _head.Text.Trim(), RunningHeadFromTitle = _headTitle.Checked, RunningHeadFirstPage = _headFirst.Checked,
                 HeaderShortcut = _headKey.Text.Trim(),
                 Width = (int)_width.Value, Lines = (int)_lines.Value, Indent = (int)_indent.Value,
@@ -294,7 +307,8 @@ namespace ThaiBraille.WordAddin.UI
             if (p == null) return;
             if (!_loading)
             {
-                _mTop.Value = p.Top; _mBottom.Value = p.Bottom; _mLeft.Value = p.Left; _mRight.Value = p.Right;
+                _mTop.Value = Math.Min(_mTop.Maximum, p.Top); _mLeft.Value = Math.Min(_mLeft.Maximum, p.Left);
+                _hAlign.SelectedIndex = 0; _vAlign.SelectedIndex = 0;
                 _width.Value = 0; _lines.Value = 0;
             }
             _duplex.Enabled = SelectedModel.Duplex && !p.Booklet;
@@ -305,14 +319,23 @@ namespace ThaiBraille.WordAddin.UI
         {
             var p = _embPaper.SelectedItem as EmbosserPaper;
             if (p == null) { _paperInfo.Text = ""; return; }
-            int cells = _width.Value > 0 ? (int)_width.Value : p.Cells - (int)_mLeft.Value - (int)_mRight.Value;
-            int lines = _lines.Value > 0 ? (int)_lines.Value : p.Lines - (int)_mTop.Value - (int)_mBottom.Value;
-            int wholeCells = cells + (int)_mLeft.Value + (int)_mRight.Value, wholeLines = lines + (int)_mTop.Value + (int)_mBottom.Value;
-            var text = string.Format("ข้อความ {0} ตัวอักษร × {1} บรรทัด · หน้ากระดาษพิมพ์ได้ {2} × {3}", cells, lines, p.Cells, p.Lines);
-            if (wholeCells > p.Cells || wholeLines > p.Lines) text += " — เกินหน้ากระดาษ ลดตัวอักษร/บรรทัดหรือระยะขอบ";
+            string h = PageFit.HAligns[Math.Max(0, _hAlign.SelectedIndex)], v = PageFit.VAligns[Math.Max(0, _vAlign.SelectedIndex)];
+            _mLeft.Enabled = h == "Custom";
+            _mTop.Enabled = v == "Custom";
+            var f = PageFit.Compute(p, (int)_width.Value, (int)_lines.Value, h, v, (int)_mLeft.Value, (int)_mTop.Value);
+            // the chosen margin never pushes the text off the paper: show what is actually used
+            if (h != "Custom") SetQuiet(_mLeft, f.Left);
+            if (v != "Custom") SetQuiet(_mTop, f.Top);
+            var text = f.Describe();
             if (p.Booklet) text += " · บุ๊กเล็ต: แผ่นแนวนอนพับครึ่ง หน้าละครึ่งแผ่น";
             _paperInfo.Text = text;
             _paperInfo.AccessibleName = text;
+        }
+
+        private void SetQuiet(NumericUpDown n, int value)
+        {
+            value = (int)Math.Max(n.Minimum, Math.Min(n.Maximum, value));
+            if (n.Value != value) n.Value = value;   // ShowPaperInfo again: harmless, values are stable
         }
 
         /// <summary>The shortcut box records the keys pressed: Ctrl/Alt + a letter, digit or F-key.</summary>

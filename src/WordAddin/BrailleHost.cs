@@ -21,6 +21,7 @@ namespace ThaiBraille.WordAddin
         public string Folder = "";
         public bool WholeDocument;
         public bool Markdown;            // imported documents: "# " headings are centred
+        public List<string> Styles;      // Word: paragraph style per line (heading/list/quote), or null
     }
 
     public sealed class Win32Window : IWin32Window
@@ -117,7 +118,13 @@ namespace ThaiBraille.WordAddin
                     var title = DocumentTitle(snap);
                     if (!string.IsNullOrWhiteSpace(title)) profile.RunningHead = title.Trim();
                 }
-                return WithService(c => c.Translate(snap.Text, profile, rules, new[] { "brf", "pef", "unicode" }, snap.Title));
+                var book = LoadBook(snap);
+                if (book.Enabled)
+                {
+                    if (string.IsNullOrWhiteSpace(book.Title)) book.Title = DocumentTitle(snap) ?? "";
+                    profile.Book = book.ToJson();
+                }
+                return WithService(c => c.Translate(snap.Text, profile, rules, new[] { "brf", "pef", "unicode" }, snap.Title, snap.Styles));
             }
             finally { Cursor.Current = old; Status(""); }
         }
@@ -211,6 +218,47 @@ namespace ThaiBraille.WordAddin
                 return WithService(c => c.Import(path, ocr));
             }
             finally { Cursor.Current = old; Status(""); }
+        }
+
+        // ---------------------------------------------------------------- book (หนังสือ)
+
+        /// <summary>The book settings of a document: Word keeps them inside the document; elsewhere they are in the
+        /// settings. Producer, transcriber and proofreader always come from the settings when the document has none.</summary>
+        public virtual BookSettings LoadBook(SourceSnapshot snap)
+        {
+            var b = (_settings.Book ?? new BookSettings()).Clone();
+            return b;
+        }
+
+        public virtual void SaveBook(SourceSnapshot snap, BookSettings book)
+        {
+            _settings.Book = book.Clone();
+            SettingsStore.Save(_settings);
+        }
+
+        /// <summary>Remembers who produces the books (the same from book to book).</summary>
+        protected void RememberMakers(BookSettings book)
+        {
+            if (_settings.Book == null) _settings.Book = new BookSettings();
+            _settings.Book.Producer = book.Producer; _settings.Book.Transcriber = book.Transcriber; _settings.Book.Proofreader = book.Proofreader;
+            SettingsStore.Save(_settings);
+        }
+
+        /// <summary>หนังสือ: cover, contents, volumes, who produced it. Returns true when saved.</summary>
+        public bool ShowBook(IWin32Window owner, SourceSnapshot snap)
+        {
+            var book = LoadBook(snap);
+            if (string.IsNullOrWhiteSpace(book.Producer) && _settings.Book != null) book.Producer = _settings.Book.Producer;
+            if (string.IsNullOrWhiteSpace(book.Transcriber) && _settings.Book != null) book.Transcriber = _settings.Book.Transcriber;
+            if (string.IsNullOrWhiteSpace(book.Proofreader) && _settings.Book != null) book.Proofreader = _settings.Book.Proofreader;
+            if (string.IsNullOrWhiteSpace(book.Year)) book.Year = BookSettings.ThaiYear();
+            using (var f = new BookForm(book, snap == null ? "" : DocumentTitle(snap)))
+            {
+                if (f.ShowDialog(owner) != DialogResult.OK) return false;
+                SaveBook(snap, f.Book);
+                RememberMakers(f.Book);
+                return true;
+            }
         }
 
         /// <summary>A BRF / PEF / Unicode braille file read back as print, with the table in the settings.</summary>
@@ -324,16 +372,41 @@ namespace ThaiBraille.WordAddin
             int cells = _settings.EffectiveCells, lines = _settings.EffectiveLines;
             if (cells <= 0 || lines <= 0) { var size = MeasuredLayout(res); if (cells <= 0) cells = size.Item1; if (lines <= 0) lines = size.Item2; }
             bool booklet = _settings.Booklet;
+            var checks = res.Checks;
+            if (model.ThroughDriver) { EmbossThroughDriver(owner, res, title, model, checks); return; }
             var job = Embossers.Job(model, res.Brf ?? "", cells, lines, _settings.Duplex, _settings.Copies, booklet);
             var msg = string.Format("ส่งอักษรเบรลล์ {0} หน้า ({1} ตัวอักษร × {2} บรรทัด{3}) ไปยัง \"{4}\" ({5}) จำนวน {6} ชุด?",
                 res.PageCount, cells, lines, booklet ? ", บุ๊กเล็ต" : _settings.Duplex && model.Duplex ? ", พิมพ์สองหน้า" : "", _settings.Embosser, model.Name, _settings.Copies);
             if (booklet) msg += "\n\nบุ๊กเล็ต: ตั้งชนิดการพิมพ์ (Print type) ที่แผงควบคุมของเครื่องเป็น booklet ก่อน แล้วใส่กระดาษแผ่นแนวนอน";
             if (!model.SendsLayout && model.Id != "generic") msg += "\n\nรุ่นนี้ต้องตั้งขนาดหน้าที่แผงควบคุมของเครื่องให้ตรงกันก่อน";
-            if (res.Review.Count > 0) msg += string.Format("\n\nมี {0} คำที่ควรตรวจก่อนพิมพ์", res.Review.Count);
+            if (model.Protocol == "panel") msg += "\n\nตั้งขนาดหน้าที่แผงควบคุมของเครื่องให้ตรงกับ " + cells + " ตัวอักษร × " + lines + " บรรทัด";
+            if (res.Volumes.Count > 1) msg += "\n\n" + string.Join("\n", res.Volumes.Select(v => string.Format("เล่ม {0}: {1} หน้า", v.Number, v.Pages)));
+            if (checks.Count > 0) msg += string.Format("\n\nตรวจก่อนพิมพ์ {0} เรื่อง (F8 ในหน้าแสดงตัวอย่าง): {1}", checks.Count,
+                string.Join("; ", checks.Take(3).Select(c => c.Text)) + (checks.Count > 3 ? " …" : ""));
+            int words = res.Review.Count - checks.Count;
+            if (words > 0) msg += string.Format("\n\nมี {0} คำที่ควรตรวจก่อนพิมพ์", words);
             if (res.HardSplits > 0) msg += string.Format("\nมีการตัดกลางคำ {0} ครั้ง", res.HardSplits);
             if (MessageBox.Show(owner, msg, Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
             for (int i = 0; i < job.Sends; i++) RawPrinter.Send(_settings.Embosser, title + " (อักษรเบรลล์)", job.Data);
             MessageBox.Show(owner, "ส่งงานพิมพ์อักษรเบรลล์แล้ว", Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        /// <summary>ViewPlus and other driver embossers: each page drawn as dots at braille spacing, through Windows printing.</summary>
+        private void EmbossThroughDriver(IWin32Window owner, TranslateResult res, string title, EmbosserModel model, List<ReviewItem> checks)
+        {
+            var paper = _settings.SelectedPaper;
+            // the paper's braille area, centred on the sheet; margins are already blank cells/lines in the pages
+            float left = (float)Math.Max(0, (paper.WidthMm - paper.Cells * DriverPrinter.CellMm) / 2 + 1);
+            float top = (float)Math.Max(0, (paper.HeightMm - paper.Lines * DriverPrinter.LineMm) / 2 + 1);
+            var pages = res.Pages.Select(p => DriverPrinter.BrailleDots(p.Lines.Select(l => l.Cells).ToList(), left, top)).ToList();
+            var msg = string.Format("พิมพ์อักษรเบรลล์ {0} หน้า ผ่านไดรเวอร์ของ \"{1}\" ({2}) จำนวน {3} ชุด?\n\n" +
+                "ในไดรเวอร์ (Printing Preferences) ให้เลือกกระดาษ {4} และการพิมพ์สองหน้าตามต้องการ " +
+                "อักษรเบรลล์ถูกวาดเป็นจุดตามระยะมาตรฐาน (จุดห่าง 2.5 มม. ช่องห่าง 6.2 มม. บรรทัดห่าง 10 มม.)",
+                res.PageCount, _settings.Embosser, model.Name, _settings.Copies, paper.Name);
+            if (checks.Count > 0) msg += string.Format("\n\nตรวจก่อนพิมพ์ {0} เรื่อง (F8 ในหน้าแสดงตัวอย่าง)", checks.Count);
+            if (MessageBox.Show(owner, msg, Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            DriverPrinter.Print(_settings.Embosser, title + " (อักษรเบรลล์)", pages, _settings.Copies);
+            MessageBox.Show(owner, "ส่งงานพิมพ์อักษรเบรลล์ผ่านไดรเวอร์แล้ว", Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         // ---------------------------------------------------------------- tactile graphics (ภาพนูน)
@@ -421,6 +494,10 @@ namespace ThaiBraille.WordAddin
                         File.WriteAllText(d.FileName, res.Brf ?? "", Encoding.ASCII);
                         // the print text beside the BRF: reading the file back gives English words and names exactly
                         if (!string.IsNullOrEmpty(res.Source)) File.WriteAllText(d.FileName + ".tbs", res.Source, new UTF8Encoding(false));
+                        // a book in volumes: one BRF per volume too (ชื่อ เล่ม 1.brf …)
+                        if (res.Volumes.Count > 1)
+                            foreach (var v in res.Volumes.Where(v => v.Brf != null))
+                                File.WriteAllText(Path.Combine(Path.GetDirectoryName(d.FileName), Path.GetFileNameWithoutExtension(d.FileName) + " เล่ม " + v.Number + ".brf"), v.Brf, Encoding.ASCII);
                         break;
                 }
             }

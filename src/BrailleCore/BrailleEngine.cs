@@ -121,7 +121,9 @@ public sealed class BrailleEngine
         if (fmtStyles != null)   // Markdown headings (# …) win; the automatic layout decides the rest
             finalStyles = fmtStyles.Select((s, i) => i < markupStyles.Count && markupStyles[i] != ParagraphStyle.Body ? markupStyles[i] : s).ToList();
         // Marker positions: unmarked text → stripped text → normalized text.
-        var printMarks = marks.Select(m => m.Label.StartsWith(GraphicMarkPrefix, StringComparison.Ordinal)
+        var printMarks = marks.Select(m => m.Label.StartsWith(BreakMarkPrefix, StringComparison.Ordinal)
+            ? new PrintPageMark(NormPos(m.Pos), "", false) { Break = m.Label.EndsWith('v') ? BreakKind.Volume : BreakKind.Page }
+            : m.Label.StartsWith(GraphicMarkPrefix, StringComparison.Ordinal)
             ? GraphicMark(NormPos(m.Pos), m.Label[GraphicMarkPrefix.Length..])
             : new PrintPageMark(NormPos(m.Pos), m.Label, m.Header)).ToList();
         var doc = Layout(tokens, finalStyles, printMarks);
@@ -212,7 +214,7 @@ public sealed class BrailleEngine
             {
                 CellsPerLine = width, LinesPerPage = 1000, ParagraphIndent = 0, PageNumbers = PageNumberPosition.None,
                 PrintPages = PrintPagePosition.None, MarginTop = 0, MarginBottom = 0, MarginLeft = 0, MarginRight = 0,
-                Format = FormatMode.Original, RunningHead = null, ReviewMarks = false, MarkdownHeadings = false,
+                Format = FormatMode.Original, RunningHead = null, ReviewMarks = false, MarkdownHeadings = false, Book = new BookOptions(),
             }, _segmenter);
             var r = e.Translate(text.Replace("\n", " ").Trim(), null, new[] { ParagraphStyle.Block });
             lines = r.Document.AllLines.Select(l => l.ToString().Trim(BrailleCells.Blank)).Where(l => l.Length > 0).ToList();
@@ -237,13 +239,15 @@ public sealed class BrailleEngine
     /// [[หัวกระดาษ ชื่อบท]] ([[header …]]); [[หัวกระดาษ]] alone removes the running head.
     /// </summary>
     public static readonly System.Text.RegularExpressions.Regex PrintPageMarker = new(
-        @"\[\[\s*(?:(?:ภาพนูน|graphic|picture)\s+(?<pic>[^\]\n]{1,400})|(?:การแปล|translation)(?<trans>[^\]\n]{0,40})|(?:หัวกระดาษ|header)(?<head>[^\]\n]{0,80})|(?:หน้าตาดี|หน้าอ้างอิงตาดี|หน้า|page|p)\s*([^\]\s]{1,12})\s*)\]\]",
+        @"\[\[\s*(?:(?<brk>หน้าใหม่|ขึ้นหน้าใหม่|newpage|new page|เล่มใหม่|ขึ้นเล่มใหม่|newvolume|new volume)\s*|(?:ภาพนูน|graphic|picture)\s+(?<pic>[^\]\n]{1,400})|(?:การแปล|translation)(?<trans>[^\]\n]{0,40})|(?:หัวกระดาษ|header)(?<head>[^\]\n]{0,80})|(?:หน้าตาดี|หน้าอ้างอิงตาดี|หน้า|page|p)\s*([^\]\s]{1,12})\s*)\]\]",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>Label prefix of a [[การแปล …]] marker in <see cref="ExtractPrintPages"/>' marks.</summary>
     public const string TranslationMarkPrefix = "\u0001";
     /// <summary>Label prefix of a [[ภาพนูน …]] marker.</summary>
     public const string GraphicMarkPrefix = "\u0002";
+    /// <summary>Label prefix of a [[หน้าใหม่]] / [[เล่มใหม่]] marker ("p" / "v" after it).</summary>
+    public const string BreakMarkPrefix = "\u0003";
 
     /// <summary>Removes print page markers. Returns the text, a map from each kept character to its original index,
     /// and each marker's position in the returned text with its label.</summary>
@@ -256,7 +260,8 @@ public sealed class BrailleEngine
         foreach (System.Text.RegularExpressions.Match m in PrintPageMarker.Matches(text))
         {
             for (int k = last; k < m.Index; k++) { sb.Append(text[k]); map.Add(k); }
-            if (m.Groups["pic"].Success) marks.Add((sb.Length, GraphicMarkPrefix + m.Groups["pic"].Value.Trim(), false));
+            if (m.Groups["brk"].Success) marks.Add((sb.Length, (m.Groups["brk"].Value.Contains("เล่ม") || m.Groups["brk"].Value.Contains("vol") ? BreakMarkPrefix + "v" : BreakMarkPrefix + "p"), false));
+            else if (m.Groups["pic"].Success) marks.Add((sb.Length, GraphicMarkPrefix + m.Groups["pic"].Value.Trim(), false));
             else if (m.Groups["trans"].Success) marks.Add((sb.Length, TranslationMarkPrefix + m.Groups["trans"].Value.Trim(), false));
             else if (m.Groups["head"].Success) marks.Add((sb.Length, m.Groups["head"].Value.Trim(), true));
             else marks.Add((sb.Length, m.Groups[1].Value, false));

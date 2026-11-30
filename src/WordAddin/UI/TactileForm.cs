@@ -54,8 +54,8 @@ namespace ThaiBraille.WordAddin.UI
 
             var s = host.Settings;
             _kind.SelectedIndex = 0; _mode.SelectedIndex = 0;
-            _cells.Value = Math.Max(4, Math.Min(200, s.EffectiveCells > 0 ? s.EffectiveCells - s.MarginLeft - s.MarginRight : 30));
-            _lines.Value = Math.Max(3, Math.Min(200, s.EffectiveLines > 0 ? s.EffectiveLines - s.MarginTop - s.MarginBottom - 1 : 24));
+            _cells.Value = Math.Max(4, Math.Min(200, s.TextCells > 0 ? s.TextCells : 30));
+            _lines.Value = Math.Max(3, Math.Min(200, s.TextLines > 1 ? s.TextLines - 1 : 24));
             try { foreach (string p in PrinterSettings.InstalledPrinters) _printer.Items.Add(p); } catch { }
             _printer.Text = (s.Embosser ?? "").Length > 0 ? s.Embosser : _printer.Items.Cast<string>().FirstOrDefault(p => p.IndexOf("Index", StringComparison.OrdinalIgnoreCase) >= 0) ?? "";
             _threshold.Enabled = false;
@@ -279,24 +279,8 @@ namespace ThaiBraille.WordAddin.UI
             if (string.IsNullOrWhiteSpace(_printer.Text)) throw new InvalidOperationException("เลือกเครื่องพิมพ์ (เช่น Index Everest-D V5) ก่อน");
             var msg = string.Format("พิมพ์ภาพนูน {0} จุด ไปยัง \"{1}\"?\n\nตั้งค่าในไดรเวอร์ของเครื่อง (Printing Preferences) ให้พิมพ์ภาพ (graphics) และกระดาษตรงกับที่ใส่ในเครื่อง", res.Dots.Count, _printer.Text);
             if (MessageBox.Show(this, msg, Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
-            using (var pd = new PrintDocument())
-            {
-                pd.PrinterSettings.PrinterName = _printer.Text;
-                pd.DocumentName = title + " (ภาพนูน)";
-                pd.OriginAtMargins = false;
-                pd.PrintPage += (o, e) =>
-                {
-                    var g = e.Graphics;
-                    g.PageUnit = GraphicsUnit.Millimeter;
-                    g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                    float hx = e.PageSettings.HardMarginX * 0.254f, hy = e.PageSettings.HardMarginY * 0.254f;
-                    const float r = 0.75f;      // 1.5 mm black circle per dot
-                    foreach (var d in res.Dots)
-                        g.FillEllipse(Brushes.Black, (float)d.X - hx - r, (float)d.Y - hy - r, 2 * r, 2 * r);
-                    e.HasMorePages = false;
-                };
-                pd.Print();
-            }
+            DriverPrinter.Print(_printer.Text, title + " (ภาพนูน)",
+                new List<List<PointF>> { res.Dots.Select(d => new PointF((float)d.X, (float)d.Y)).ToList() });
             _info.Text = "ส่งภาพนูนไปยัง " + _printer.Text + " แล้ว: " + res.Description;
         }
 
