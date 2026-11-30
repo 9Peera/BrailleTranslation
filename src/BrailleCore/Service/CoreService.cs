@@ -98,6 +98,7 @@ public sealed class CoreService : IDisposable
                 "ocr.setKey" => OcrSetKey(p),
                 "text.repair" => TextRepair(p),
                 "backtranslate" => BackTranslate(p),
+                "tables" => Tables(),
                 "translate" => Translate(p),
                 "rules.add" => RulesAdd(p),
                 "rules.list" => RulesList(p),
@@ -148,7 +149,7 @@ public sealed class CoreService : IDisposable
         ["version"] = typeof(CoreService).Assembly.GetName().Version?.ToString(),
         ["liblouis"] = Louis.Version,
         ["widechar"] = Louis.WidecharSize,
-        ["tables"] = new JsonArray("th-g0.utb", "th-g1.utb", "th-g2.ctb"),
+        ["tables"] = new JsonArray(ThaiBraille.Core.Translation.TableCatalog.All.Select(t => (JsonNode)t.File).ToArray()),
         ["words"] = _segmenter.Words.Count,
         ["userRules"] = _userRules?.Path,
     };
@@ -193,19 +194,46 @@ public sealed class CoreService : IDisposable
         return new JsonObject { ["updated"] = A(r.Updated), ["current"] = A(r.Current), ["notices"] = A(r.Notices), ["errors"] = A(r.Errors), ["manifest"] = r.ManifestSource };
     }
 
-    private static readonly string[] AllowedTables = { "th-g0.utb", "th-g1.utb", "th-g2.ctb" };
+    private static bool KnownTable(string t) => ThaiBraille.Core.Translation.TableCatalog.Find(t) is not null;
 
     /// <summary>backtranslate {cells | path, table?} → {text} (Markdown headings when reading a file).</summary>
     private JsonNode BackTranslate(JsonObject p)
     {
         var table = p["table"]?.GetValue<string>() ?? "th-g1.utb";
-        if (!AllowedTables.Contains(table)) throw new ArgumentException("table: " + string.Join(", ", AllowedTables));
-        var bt = ThaiBraille.Core.Translation.BackTranslator.For(table, ThaiSegmenter.LoadDefault());
+        if (!KnownTable(table)) throw new ArgumentException($"Unknown table '{table}' (see the tables method)");
+        var bt = ThaiBraille.Core.Translation.BackTranslator.For(ThaiBraille.Core.Translation.TableCatalog.Loadable(table), ThaiSegmenter.LoadDefault());
         var path = p["path"]?.GetValue<string>();
         string text = path != null
             ? (File.Exists(path) ? ThaiBraille.Core.Output.BrailleReader.BackTranslateFile(path, bt) : throw new ArgumentException("ไม่พบไฟล์: " + path))
             : bt.Decode(Str(p, "cells"));
         return new JsonObject { ["text"] = text };
+    }
+
+    /// <summary>"table" (a file), or "thaiGrade" + "english" (g1 + ueb-g2 → th-g1-ueb-g2.ctb).</summary>
+    private static string? TableOf(JsonObject pr)
+    {
+        if (pr["table"]?.GetValue<string>() is string t) return t;
+        if (pr["thaiGrade"]?.GetValue<string>() is string g)
+            return ThaiBraille.Core.Translation.TableCatalog.ThaiWith(g, pr["english"]?.GetValue<string>());
+        return null;
+    }
+
+    /// <summary>tables {} → every table offered, with Thai names, grouped for a settings list.</summary>
+    private static JsonNode Tables()
+    {
+        var arr = new JsonArray();
+        foreach (var t in ThaiBraille.Core.Translation.TableCatalog.All)
+            arr.Add(new JsonObject
+            {
+                ["file"] = t.File, ["language"] = t.Language, ["languageName"] = t.LanguageName, ["grade"] = t.GradeName,
+                ["name"] = t.DisplayName, ["script"] = t.Script, ["thaiGrade"] = t.ThaiGrade, ["english"] = t.English,
+            });
+        var eng = new JsonArray();
+        foreach (var e in ThaiBraille.Core.Translation.TableCatalog.English) eng.Add(new JsonObject { ["key"] = e.Key, ["name"] = e.Name });
+        var th = new JsonArray();
+        foreach (var g in ThaiBraille.Core.Translation.TableCatalog.ThaiGrades)
+            th.Add(new JsonObject { ["key"] = g.Key, ["name"] = g.Name, ["defaultEnglish"] = g.DefaultEnglish });
+        return new JsonObject { ["tables"] = arr, ["thaiGrades"] = th, ["english"] = eng };
     }
 
     private static FormatRules ParseRules(JsonObject? o)
@@ -442,7 +470,10 @@ public sealed class CoreService : IDisposable
         {
             p = p with
             {
-                Table = pr["table"]?.GetValue<string>() ?? p.Table,
+                Table = TableOf(pr) ?? p.Table,
+                ThaiTable = pr["thaiTable"]?.GetValue<string>() ?? p.ThaiTable,
+                LanguageTables = (pr["languageTables"] as JsonObject)?.ToDictionary(kv => kv.Key, kv => kv.Value!.GetValue<string>())
+                    ?? (IReadOnlyDictionary<string, string>)p.LanguageTables,
                 CellsPerLine = pr["width"]?.GetValue<int>() ?? p.CellsPerLine,
                 LinesPerPage = pr["lines"]?.GetValue<int>() ?? p.LinesPerPage,
                 ParagraphIndent = pr["indent"]?.GetValue<int>() ?? p.ParagraphIndent,
@@ -486,8 +517,11 @@ public sealed class CoreService : IDisposable
         }
         if (p.CellsPerLine < 4 || p.CellsPerLine > 200 || p.LinesPerPage < 1 || p.LinesPerPage > 200)
             throw new ArgumentException("width must be 4–200 cells and lines 1–200");
-        if (!new[] { "th-g0.utb", "th-g1.utb", "th-g2.ctb" }.Contains(p.Table))
-            throw new ArgumentException($"Unknown table '{p.Table}'");
+        if (!KnownTable(p.Table)) throw new ArgumentException($"Unknown table '{p.Table}' (see the tables method)");
+        if (!ThaiBraille.Core.Translation.TableCatalog.IsThai(p.ThaiTable)) throw new ArgumentException($"thaiTable must be a Thai table, not '{p.ThaiTable}'");
+        foreach (var (script, file) in p.LanguageTables)
+            if (ThaiBraille.Core.Translation.TableCatalog.Find(file)?.Script != script)
+                throw new ArgumentException($"languageTables: '{file}' is not a table for {script}");
         return new BrailleEngine(p, _segmenter);
     }
 

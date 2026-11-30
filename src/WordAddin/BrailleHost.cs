@@ -255,6 +255,17 @@ namespace ThaiBraille.WordAddin
             finally { Cursor.Current = old; }
         }
 
+        /// <summary>The braille of a short sample with a table (settings: shows what the chosen grades look like).</summary>
+        public string SampleBraille(string table, string text)
+        {
+            var p = new ThaiBraille.Client.BrailleProfileOptions
+            {
+                Table = table, ThaiTable = _settings.ThaiTable, Width = 120, Lines = 25, Indent = 0, PageNumbers = "None", Format = "Original",
+            };
+            var r = WithService(c => c.Translate(text, p));
+            return string.Join(" ", r.Pages.SelectMany(pg => pg.Lines).Select(l => l.Cells.Trim('\u2800', ' ')).Where(x => x.Length > 0));
+        }
+
         /// <summary>Runs the OCR update now and describes the result.</summary>
         public string UpdateOcrNow()
         {
@@ -358,7 +369,7 @@ namespace ThaiBraille.WordAddin
 
         public void ShowSettings(IWin32Window owner)
         {
-            using (var f = new SettingsForm(_settings, UpdateOcrNow, TestOcr))
+            using (var f = new SettingsForm(_settings, UpdateOcrNow, TestOcr, sample: SampleBraille))
             {
                 if (f.ShowDialog(owner) != DialogResult.OK) return;
                 var old = _settings.ServerPath;
@@ -366,6 +377,17 @@ namespace ThaiBraille.WordAddin
                 SettingsStore.Save(_settings);
                 if (old != _settings.ServerPath && _client != null) { _client.Dispose(); _client = null; }
             }
+        }
+
+        /// <summary>Quick switch (ribbon menu, Studio key): use one of <see cref="Translations.Presets"/> and say so.</summary>
+        public string UseTranslation(string table)
+        {
+            if (!Translations.IsKnown(table)) throw new ArgumentException("ไม่รู้จักการแปล " + table);
+            _settings.Table = table;
+            SettingsStore.Save(_settings);
+            var msg = "การแปล: " + Translations.Describe(table, _settings.ThaiTable);
+            Status(msg);
+            return msg;
         }
 
         public void ShowAbout(IWin32Window owner, string product)

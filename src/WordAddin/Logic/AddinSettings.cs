@@ -9,7 +9,8 @@ namespace ThaiBraille.WordAddin.Logic
     /// <summary>Word add-in settings. Stored as strings (HKCU\Software\ThaiBrailleStudio\Word) by SettingsStore.</summary>
     public sealed class AddinSettings
     {
-        public string Table = "th-g1.utb";          // grade 1 is the default
+        public string Table = "th-g1.utb";          // ไทยเกรด 1 + อังกฤษ UEB เกรด 1 is the default (Translations)
+        public string ThaiTable = "th-g1.utb";      // Thai words when the main language is another one
         public string Paper = "a4";                  // file paper type (also the ink print size)
         public int Width;                            // 0 = from paper
         public int Lines;                            // 0 = from paper
@@ -49,8 +50,6 @@ namespace ThaiBraille.WordAddin.Logic
         public static readonly string[] OcrEngines = { "auto", "typhoon", "tesseract", "none" };
         public static readonly string[] OcrEngineNames = { "อัตโนมัติ (Typhoon ถ้าตั้งค่าไว้ ไม่เช่นนั้น Tesseract)", "Typhoon OCR", "Tesseract (ออฟไลน์)", "ไม่ใช้ OCR" };
 
-        public static readonly string[] Tables = { "th-g1.utb", "th-g2.ctb", "th-g0.utb" };
-        public static readonly string[] TableNames = { "ไทยเกรด 1 (ค่าเริ่มต้น)", "ไทยเกรด 2 (อักษรย่อ)", "ไทยเกรด 0 (แปลตามอักษรตัวพิมพ์)" };
         /// <summary>Paper types for "ส่งออกเป็นไฟล์อักษรเบรลล์" (ids also understood by the translator service).</summary>
         public static readonly string[] Papers = Embossers.FilePapers.Select(p => p.Id).ToArray();
         public static readonly string[] PageNumberModes = { "None", "BottomRight", "TopRight", "TopLeft" };
@@ -93,7 +92,7 @@ namespace ThaiBraille.WordAddin.Logic
             var ci = CultureInfo.InvariantCulture;
             return new Dictionary<string, string>
             {
-                ["Table"] = Table, ["Paper"] = Paper, ["Width"] = Width.ToString(ci), ["Lines"] = Lines.ToString(ci),
+                ["Table"] = Table, ["ThaiTable"] = ThaiTable ?? "th-g1.utb", ["Paper"] = Paper, ["Width"] = Width.ToString(ci), ["Lines"] = Lines.ToString(ci),
                 ["Indent"] = Indent.ToString(ci), ["PageNumbers"] = PageNumbers, ["SpaceWords"] = SpaceWords ? "1" : "0",
                 ["ReviewMarks"] = ReviewMarks ? "1" : "0", ["Embosser"] = Embosser ?? "", ["Copies"] = Copies.ToString(ci),
                 ["Interline"] = Interline ? "1" : "0", ["ServerPath"] = ServerPath ?? "",
@@ -115,7 +114,8 @@ namespace ThaiBraille.WordAddin.Logic
             var s = new AddinSettings();
             if (d == null) return s;
             string v;
-            if (d.TryGetValue("Table", out v) && Array.IndexOf(Tables, v) >= 0) s.Table = v;
+            if (d.TryGetValue("Table", out v) && Translations.IsKnown(v)) s.Table = v;
+            if (d.TryGetValue("ThaiTable", out v) && Translations.SplitThai(v) != null) s.ThaiTable = v;
             if (d.TryGetValue("Paper", out v) && Array.IndexOf(Papers, v) >= 0) s.Paper = v;
             s.Width = Int(d, "Width", 0, 0, 200);
             s.Lines = Int(d, "Lines", 0, 0, 200);
@@ -183,7 +183,7 @@ namespace ThaiBraille.WordAddin.Logic
         {
             return new ThaiBraille.Client.BrailleProfileOptions
             {
-                Table = Table, Indent = Indent, PageNumbers = PageNumbers, SpaceWords = SpaceWords,
+                Table = Table, ThaiTable = Translations.SplitThai(Table) == null ? ThaiTable : null, Indent = Indent, PageNumbers = PageNumbers, SpaceWords = SpaceWords,
                 ReviewMarks = ReviewMarks, PrintPages = PrintPages ?? "TopCorner",
                 Format = Format ?? "Auto", RunningHead = string.IsNullOrWhiteSpace(RunningHead) ? null : RunningHead.Trim(),
                 RunningHeadFirstPage = RunningHeadFirstPage,

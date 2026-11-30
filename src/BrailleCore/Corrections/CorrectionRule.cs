@@ -38,7 +38,15 @@ public sealed record CorrectionRule
 
     [JsonIgnore] public string ResultPlain => Result.Replace("|", "");
 
-    public bool AppliesTo(string table) => Table == "*" || string.Equals(Table, table, StringComparison.OrdinalIgnoreCase);
+    public bool AppliesTo(string table)
+    {
+        if (Table == "*" || string.Equals(Table, table, StringComparison.OrdinalIgnoreCase)) return true;
+        // A rule for a Thai word follows the Thai grade: made with ไทยเกรด 1 + UEB, it also applies with ไทยเกรด 1 + EBAE.
+        if (!Source.Any(c => c >= '\u0E00' && c <= '\u0E7F')) return false;
+        var a = Translation.TableCatalog.SplitThai(Table);
+        var b = Translation.TableCatalog.SplitThai(table);
+        return a is not null && b is not null && a.Value.Grade == b.Value.Grade;
+    }
 
     /// <summary>Turns the rule into a word the segmenter must respect.</summary>
     public ForcedWord ToForcedWord()

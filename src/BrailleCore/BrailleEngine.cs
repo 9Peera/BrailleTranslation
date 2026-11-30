@@ -50,7 +50,26 @@ public sealed class BrailleEngine
     public ThaiSegmenter Segmenter => _segmenter;
 
     /// <summary>liblouis table list: the Thai table by absolute path (its includes resolve from the same folder).</summary>
-    public string TableList => ResolveTable(Profile.Table);
+    public string TableList => ResolveTable(TableCatalog.Loadable(Profile.Table));
+
+    /// <summary>Table for Thai text: the main table when it is Thai, else the chosen Thai table.</summary>
+    public string ThaiTableList => TableCatalog.IsThai(Profile.Table) ? TableList : ResolveTable(Profile.ThaiTable);
+
+    /// <summary>
+    /// The table for text in <paramref name="script"/>: Thai → the Thai table; Latin, digits and punctuation → the
+    /// main table (the Thai tables carry the chosen English code); another script → the main table when it is that
+    /// language, else the table chosen for the script, else the catalogue's default for it.
+    /// </summary>
+    public string TableFor(string? script)
+    {
+        var main = TableCatalog.Find(Profile.Table);
+        if (script == "thai") return ThaiTableList;
+        if (script is null || script == "latin")
+            return main is null || main.Script is "thai" or "latin" ? TableList : ThaiTableList;
+        if (main?.Script == script) return TableList;
+        var file = Profile.LanguageTables.TryGetValue(script, out var f) ? f : TableCatalog.DefaultFor(script);
+        return file is null ? TableList : ResolveTable(TableCatalog.Loadable(file));
+    }
 
     public static string ResolveTable(string table) =>
         Path.IsPathRooted(table) ? table : DataPaths.Table(table);
@@ -76,7 +95,7 @@ public sealed class BrailleEngine
         var norm = ThaiNormalizer.Normalize(plain);
         var forced = rules?.ForcedWords() ?? Array.Empty<ForcedWord>();
         var segments = _segmenter.Segment(norm.Text, norm.HintBreaks, forced);
-        var tokens = new BrailleTranslator(TableList).Translate(segments, Profile.SpaceBetweenThaiWords);
+        var tokens = new BrailleTranslator(TableList, TableFor).Translate(segments, Profile.SpaceBetweenThaiWords);
         var finalStyles = styles ?? markupStyles;
         if (fmtStyles != null)   // Markdown headings (# …) win; the automatic layout decides the rest
             finalStyles = fmtStyles.Select((s, i) => i < markupStyles.Count && markupStyles[i] != ParagraphStyle.Body ? markupStyles[i] : s).ToList();

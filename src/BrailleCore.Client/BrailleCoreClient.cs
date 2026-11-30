@@ -39,6 +39,10 @@ namespace ThaiBraille.Client
         public List<KeyValuePair<string, string>> FormatOverrides;
         public string RunningHead;          // หัวกระดาษ (null = none)
         public bool RunningHeadFirstPage;
+        /// <summary>Thai table for Thai words when <see cref="Table"/> is another language (null = th-g1.utb).</summary>
+        public string ThaiTable;
+        /// <summary>Script (lao, khmer, myanmar, han, kana, hangul) → table for text in that script.</summary>
+        public Dictionary<string, string> LanguageTables;
 
         internal Dictionary<string, object> ToJson()
         {
@@ -58,6 +62,9 @@ namespace ThaiBraille.Client
                 d["formatOverrides"] = FormatOverrides.Select(kv => (object)new Dictionary<string, object> { { "key", kv.Key }, { "kind", kv.Value } }).ToList();
             if (!string.IsNullOrWhiteSpace(RunningHead)) d["runningHead"] = RunningHead.Trim();
             if (RunningHeadFirstPage) d["runningHeadFirstPage"] = true;
+            if (!string.IsNullOrEmpty(ThaiTable)) d["thaiTable"] = ThaiTable;
+            if (LanguageTables != null && LanguageTables.Count > 0)
+                d["languageTables"] = LanguageTables.ToDictionary(kv => kv.Key, kv => (object)kv.Value);
             return d;
         }
     }

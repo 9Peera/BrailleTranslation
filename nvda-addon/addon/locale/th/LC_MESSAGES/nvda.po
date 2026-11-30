@@ -129,9 +129,6 @@ msgstr "ใส่คำที่จะแก้ 1 คำ"
 msgid "Type the braille with F D S J K L first"
 msgstr "พิมพ์อักษรเบรลล์ด้วยปุ่ม F D S J K L ก่อน"
 
-msgid "&Translation"
-msgstr "การแปล (&T)"
-
 msgid "&Paper type"
 msgstr "ชนิดกระดาษ (&P)"
 
@@ -356,3 +353,30 @@ msgstr "หัวกระดาษ (&H)"
 
 msgid "Running head on the first page too"
 msgstr "แสดงหัวกระดาษในหน้าแรกด้วย"
+
+msgid "Main &language of the document"
+msgstr "ภาษาหลักของเอกสาร (&L)"
+
+msgid "Thai gra&de"
+msgstr "เกรดภาษาไทย (&D)"
+
+msgid "&English words in the document"
+msgstr "คำภาษาอังกฤษในเอกสาร (&E)"
+
+msgid "Grade of the lang&uage"
+msgstr "เกรดของภาษา (&U)"
+
+msgid "Translation chosen"
+msgstr "ผลการแปลที่เลือก"
+
+msgid "(the Thai grade above)"
+msgstr "(ใช้เกรดภาษาไทยด้านบน)"
+
+msgid "Thai words: %s"
+msgstr "คำภาษาไทย: %s"
+
+msgid "Switches to the next common translation (Thai grade with English grade)"
+msgstr "สลับไปการแปลชุดถัดไปที่ใช้บ่อย (เกรดภาษาไทยกับเกรดภาษาอังกฤษ)"
+
+msgid "Translation: %s"
+msgstr "การแปล: %s"

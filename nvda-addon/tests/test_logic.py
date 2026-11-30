@@ -270,6 +270,26 @@ def validate_word_rejects_phrases():
 
 
 # ---------------------------------------------------------------- packaging
+@test
+def translation_choices():
+	from thaiBrailleStudio import logic as m
+	assert m.thai_table("g1") == "th-g1.utb" and m.thai_table("g2") == "th-g2.ctb"
+	assert m.thai_table("g1", "ueb-g2") == "th-g1-ueb-g2.ctb" and m.thai_table("g2", "ueb-g1") == "th-g2-ueb-g1.ctb"
+	assert m.split_thai("th-g0-comp.ctb") == ("g0", "comp") and m.split_thai("lo-g1.utb") is None
+	assert m.LANGUAGES[m.language_of("ko-2006-g2.ctb")][0] == "ko" and m.language_of("th-g2-ebae-g2.ctb") == 0
+	assert m.describe_table("th-g1-ueb-g2.ctb") == "ไทยเกรด 1 + อังกฤษ UEB เกรด 2 (ย่อ)"
+	assert m.describe_table("id-g1.utb", thai=False) == "Indonesian uncontracted"
+	assert m.next_preset("th-g1.utb") == "th-g1-ueb-g2.ctb" and m.next_preset(m.PRESETS[-1]) == m.PRESETS[0]
+	assert all(m.is_known_table(t) for t in m.PRESETS) and not m.is_known_table("xx.utb")
+	tables = os.listdir(os.path.join(ROOT, "..", "data", "tables"))
+	for lang in m.LANGUAGES:
+		for t in lang[3]:
+			assert t[0] in tables, t[0]
+	for g, _a, _b in m.THAI_GRADES:
+		for e, _c, _d in m.ENGLISH:
+			assert m.thai_table(g, e) in tables, (g, e)
+
+
 def source_msgids():
 	ids = set()
 	for name in os.listdir(PKG_DIR):

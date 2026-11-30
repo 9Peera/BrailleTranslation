@@ -217,6 +217,10 @@ namespace ThaiBraille.WordAddin
 
             var s = AddinSettings.FromDictionary(new AddinSettings { Table = "th-g2.ctb", Copies = 3 }.ToDictionary());
             check(s.Table == "th-g2.ctb" && s.Copies == 3 && new AddinSettings().Table == "th-g1.utb", "settings round trip, grade 1 default");
+            var combo = AddinSettings.FromDictionary(new AddinSettings { Table = "th-g1-ebae-g2.ctb" }.ToDictionary());
+            check(combo.Table == "th-g1-ebae-g2.ctb" && Translations.ThaiTable("g2", "ueb-g1") == "th-g2-ueb-g1.ctb"
+                && Translations.ThaiTable("g1", "ueb-g1") == "th-g1.utb" && Translations.Presets.All(Translations.IsKnown)
+                && Translations.Describe("lo-g1.utb", "th-g2.ctb").StartsWith("ลาว"), "translation choices: Thai × English, other languages");
 
             var src = WordText.Normalize("อักษรเบรลล์\rภาษาไทย\a");
             check(src.Length == "อักษรเบรลล์\rภาษาไทย\a".Length, "Word text keeps offsets");
