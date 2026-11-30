@@ -99,6 +99,8 @@ public sealed class CoreService : IDisposable
                 "text.repair" => TextRepair(p),
                 "backtranslate" => BackTranslate(p),
                 "tables" => Tables(),
+                "graphic.cells" => GraphicCells(p),
+                "graphic.page" => GraphicPage(p),
                 "translate" => Translate(p),
                 "rules.add" => RulesAdd(p),
                 "rules.list" => RulesList(p),
@@ -207,6 +209,91 @@ public sealed class CoreService : IDisposable
             ? (File.Exists(path) ? ThaiBraille.Core.Output.BrailleReader.BackTranslateFile(path, bt) : throw new ArgumentException("ไม่พบไฟล์: " + path))
             : bt.Decode(Str(p, "cells"));
         return new JsonObject { ["text"] = text };
+    }
+
+    private static ThaiBraille.Core.Graphics.TactileOptions GraphicOptions(JsonObject p) => new()
+    {
+        Mode = Enum.Parse<ThaiBraille.Core.Graphics.TactileMode>(p["mode"]?.GetValue<string>() ?? "Auto", true),
+        Threshold = p["threshold"]?.GetValue<int>(),
+        Invert = p["invert"]?.GetValue<bool>() ?? false,
+        Thicken = Math.Clamp(p["thicken"]?.GetValue<int>() ?? 0, 0, 5),
+        MinSpeck = Math.Clamp(p["minSpeck"]?.GetValue<int>() ?? 2, 0, 50),
+        Crop = p["crop"]?.GetValue<bool>() ?? true,
+    };
+
+    private static ThaiBraille.Core.Graphics.GrayImage GraphicImage(JsonObject p)
+    {
+        var path = Str(p, "path");
+        if (!File.Exists(path)) throw new ArgumentException("ไม่พบไฟล์ภาพ: " + path);
+        return ThaiBraille.Core.Graphics.GrayImage.Load(path);
+    }
+
+    /// <summary>graphic.cells {path, cells, lines, dots 6|8, mode, threshold, invert, thicken, minSpeck, preview?}
+    /// → {lines, description, threshold}: a picture as braille cells, for any embosser or a BRF file.</summary>
+    private static JsonNode GraphicCells(JsonObject p)
+    {
+        var img = GraphicImage(p);
+        var o = GraphicOptions(p);
+        int cells = Math.Clamp(p["cells"]?.GetValue<int>() ?? 30, 4, 200), lines = Math.Clamp(p["lines"]?.GetValue<int>() ?? 20, 2, 200);
+        bool eight = (p["dots"]?.GetValue<int>() ?? 6) == 8;
+        var rows = ThaiBraille.Core.Graphics.TactileGraphic.ToCells(img, o, cells, lines, eight);
+        var grid = ThaiBraille.Core.Graphics.TactileGraphic.ToDots(img, o, cells * 2, lines * (eight ? 4 : 3), 3.1, 10.0 / (eight ? 4 : 3));
+        if (p["preview"]?.GetValue<string>() is string prev) grid.ToImage(6).SavePng(prev);
+        ThaiBraille.Core.Graphics.TactileGraphic.Binarize(img, o, out var t);
+        return new JsonObject
+        {
+            ["lines"] = new JsonArray(rows.Select(r => (JsonNode)r).ToArray()),
+            ["description"] = $"ภาพอักษรเบรลล์ {cells} ตัวอักษร × {rows.Count} บรรทัด: " + ThaiBraille.Core.Graphics.TactileGraphic.Describe(grid),
+            ["threshold"] = t,
+        };
+    }
+
+    /// <summary>graphic.page {path | test, title?, profile?, widthMm, heightMm, marginMm, pitchMm, options…, preview?}
+    /// → {dots: [[x, y, braille 0/1] mm], widthMm, heightMm, description}: a high-resolution page for the printer driver.</summary>
+    private JsonNode GraphicPage(JsonObject p)
+    {
+        double W = p["widthMm"]?.GetValue<double>() ?? 210, H = p["heightMm"]?.GetValue<double>() ?? 297;
+        double pitch = Math.Clamp(p["pitchMm"]?.GetValue<double>() ?? 2.0, 1.0, 5.0);
+        double margin = Math.Clamp(p["marginMm"]?.GetValue<double>() ?? 12.7, 0, 50);
+        if (W < 50 || H < 50 || W > 600 || H > 600) throw new ArgumentException("ขนาดกระดาษต้องอยู่ระหว่าง 50–600 มม.");
+        string TitleCells(string text)
+        {
+            var e = Engine(p["profile"] as JsonObject);
+            int across = (int)Math.Floor((W - 2 * margin) / ThaiBraille.Core.Graphics.TactilePage.CellMm);
+            return string.Join("\n", e.HeaderLines(text.Trim(), Math.Max(4, across)));
+        }
+        var title = p["title"]?.GetValue<string>();
+        ThaiBraille.Core.Graphics.TactilePage page;
+        string description;
+        if (p["test"]?.GetValue<bool>() == true)
+        {
+            page = ThaiBraille.Core.Graphics.TactilePage.Test(TitleCells(string.IsNullOrWhiteSpace(title) ? "หน้าทดสอบภาพนูน" : title), W, H, pitch);
+            description = "หน้าทดสอบ: กรอบ เส้นนอน เส้นประ เส้นตั้ง เส้นเฉียง วงกลม สี่เหลี่ยมทึบ และไม้บรรทัด 5 ซม. (ขีดทุก 1 ซม.)";
+        }
+        else
+        {
+            page = new ThaiBraille.Core.Graphics.TactilePage { WidthMm = W, HeightMm = H, PitchMm = pitch, MarginMm = margin };
+            double top = string.IsNullOrWhiteSpace(title) ? margin : page.AddBraille(TitleCells(title!), margin, margin) + 2;
+            var (gw, gh) = page.GridSize(top);
+            var grid = ThaiBraille.Core.Graphics.TactileGraphic.ToDots(GraphicImage(p), GraphicOptions(p), gw, gh);
+            page.AddGrid(grid, margin, top);
+            description = ThaiBraille.Core.Graphics.TactileGraphic.Describe(grid, pitch);
+        }
+        if (p["preview"]?.GetValue<string>() is string prev)
+        {
+            const double px = 4;   // pixels per mm
+            var img = new ThaiBraille.Core.Graphics.GrayImage((int)(W * px), (int)(H * px));
+            foreach (var d in page.Dots)
+                for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++)
+                {
+                    int x = (int)(d.X * px) + dx, y = (int)(d.Y * px) + dy;
+                    if (dx * dx + dy * dy <= 5 && x >= 0 && y >= 0 && x < img.Width && y < img.Height) img[x, y] = d.Braille ? (byte)90 : (byte)0;
+                }
+            img.SavePng(prev);
+        }
+        var dots = new JsonArray();
+        foreach (var d in page.Dots) dots.Add(new JsonArray(Math.Round(d.X, 2), Math.Round(d.Y, 2), d.Braille ? 1 : 0));
+        return new JsonObject { ["dots"] = dots, ["widthMm"] = W, ["heightMm"] = H, ["description"] = description, ["count"] = page.Dots.Count };
     }
 
     /// <summary>"table" (a file), or "thaiGrade" + "english" (g1 + ueb-g2 → th-g1-ueb-g2.ctb).</summary>
@@ -347,7 +434,7 @@ public sealed class CoreService : IDisposable
                     });
                 }
                 lines.Add(new JsonObject { ["cells"] = rendered[li++], ["spans"] = spans, ["pageNumber"] = line.IsPageNumber ? true : null,
-                    ["printPageChange"] = line.IsPrintPage ? true : null, ["printPage"] = line.PrintPage,
+                    ["printPageChange"] = line.IsPrintPage ? true : null, ["graphic"] = line.IsGraphic ? true : null, ["printPage"] = line.PrintPage,
                     ["header"] = line.IsHeader ? true : null, ["paragraph"] = line.Paragraph });
             }
             pages.Add(new JsonObject { ["number"] = page.Number, ["lines"] = lines });

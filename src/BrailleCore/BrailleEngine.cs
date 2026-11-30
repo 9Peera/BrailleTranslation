@@ -121,12 +121,33 @@ public sealed class BrailleEngine
         if (fmtStyles != null)   // Markdown headings (# …) win; the automatic layout decides the rest
             finalStyles = fmtStyles.Select((s, i) => i < markupStyles.Count && markupStyles[i] != ParagraphStyle.Body ? markupStyles[i] : s).ToList();
         // Marker positions: unmarked text → stripped text → normalized text.
-        var printMarks = marks.Select(m => new PrintPageMark(NormPos(m.Pos), m.Label, m.Header)).ToList();
+        var printMarks = marks.Select(m => m.Label.StartsWith(GraphicMarkPrefix, StringComparison.Ordinal)
+            ? GraphicMark(NormPos(m.Pos), m.Label[GraphicMarkPrefix.Length..])
+            : new PrintPageMark(NormPos(m.Pos), m.Label, m.Header)).ToList();
         var doc = Layout(tokens, finalStyles, printMarks);
         var applied = segments.Where(s => s.RuleId is not null).Select(s => s.RuleId!.Value).ToList();
         var map = norm.SourceIndex.Select(i => i >= 0 && i < stripMap.Length ? stripMap[i] : i).ToArray();
         if (fmtMap != null) map = map.Select(i => i >= 0 && i < fmtMap.Length ? fmtMap[i] : (fmtMap.Length > 0 && i >= fmtMap.Length ? fmtMap[^1] + 1 : i)).ToArray();
         return new TranslationResult(norm, segments, tokens, doc, applied, finalStyles, map) { FormatReview = fmtReview, FormatStats = fmtStats };
+    }
+
+    /// <summary>
+    /// [[ภาพนูน ไฟล์ คำอธิบาย]] ([[graphic file description]]; a path with spaces in quotes): the picture as a
+    /// braille-cell graphic as wide as the text area, with the description above it in braille.
+    /// </summary>
+    private PrintPageMark GraphicMark(int at, string spec)
+    {
+        string path, caption;
+        if (spec.StartsWith('"') && spec.IndexOf('"', 1) is int q && q > 0) { path = spec[1..q]; caption = spec[(q + 1)..].Trim(); }
+        else { int sp = spec.IndexOf(' '); path = sp < 0 ? spec : spec[..sp]; caption = sp < 0 ? "" : spec[(sp + 1)..].Trim(); }
+        if (!File.Exists(path)) throw new ArgumentException($"[[ภาพนูน …]]: ไม่พบไฟล์ภาพ {path} (ใช้ชื่อไฟล์แบบเต็ม ถ้ามีช่องว่างให้ใส่ในเครื่องหมายคำพูด)");
+        var p = Profile;
+        int width = p.CellsPerLine - p.MarginLeft - p.MarginRight;
+        int height = p.LinesPerPage - p.MarginTop - p.MarginBottom
+            - (p.PageNumbers != PageNumberPosition.None || p.PrintPages != PrintPagePosition.None || p.RunningHead is not null ? 1 : 0);
+        var cap = caption.Length == 0 ? new List<string>() : HeaderLines(caption, width);
+        var rows = Graphics.TactileGraphic.ToCells(Graphics.GrayImage.Load(path), new Graphics.TactileOptions(), width, Math.Max(3, height - cap.Count));
+        return new PrintPageMark(at, "", false) { Graphic = cap.Concat(rows).ToList(), CaptionLines = cap.Count };
     }
 
     private readonly Dictionary<string, BrailleEngine> _switched = new();
@@ -213,11 +234,13 @@ public sealed class BrailleEngine
     /// [[หัวกระดาษ ชื่อบท]] ([[header …]]); [[หัวกระดาษ]] alone removes the running head.
     /// </summary>
     public static readonly System.Text.RegularExpressions.Regex PrintPageMarker = new(
-        @"\[\[\s*(?:(?:การแปล|translation)(?<trans>[^\]\n]{0,40})|(?:หัวกระดาษ|header)(?<head>[^\]\n]{0,80})|(?:หน้าตาดี|หน้าอ้างอิงตาดี|หน้า|page|p)\s*([^\]\s]{1,12})\s*)\]\]",
+        @"\[\[\s*(?:(?:ภาพนูน|graphic|picture)\s+(?<pic>[^\]\n]{1,400})|(?:การแปล|translation)(?<trans>[^\]\n]{0,40})|(?:หัวกระดาษ|header)(?<head>[^\]\n]{0,80})|(?:หน้าตาดี|หน้าอ้างอิงตาดี|หน้า|page|p)\s*([^\]\s]{1,12})\s*)\]\]",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>Label prefix of a [[การแปล …]] marker in <see cref="ExtractPrintPages"/>' marks.</summary>
     public const string TranslationMarkPrefix = "\u0001";
+    /// <summary>Label prefix of a [[ภาพนูน …]] marker.</summary>
+    public const string GraphicMarkPrefix = "\u0002";
 
     /// <summary>Removes print page markers. Returns the text, a map from each kept character to its original index,
     /// and each marker's position in the returned text with its label.</summary>
@@ -230,7 +253,8 @@ public sealed class BrailleEngine
         foreach (System.Text.RegularExpressions.Match m in PrintPageMarker.Matches(text))
         {
             for (int k = last; k < m.Index; k++) { sb.Append(text[k]); map.Add(k); }
-            if (m.Groups["trans"].Success) marks.Add((sb.Length, TranslationMarkPrefix + m.Groups["trans"].Value.Trim(), false));
+            if (m.Groups["pic"].Success) marks.Add((sb.Length, GraphicMarkPrefix + m.Groups["pic"].Value.Trim(), false));
+            else if (m.Groups["trans"].Success) marks.Add((sb.Length, TranslationMarkPrefix + m.Groups["trans"].Value.Trim(), false));
             else if (m.Groups["head"].Success) marks.Add((sb.Length, m.Groups["head"].Value.Trim(), true));
             else marks.Add((sb.Length, m.Groups[1].Value, false));
             last = m.Index + m.Length;
