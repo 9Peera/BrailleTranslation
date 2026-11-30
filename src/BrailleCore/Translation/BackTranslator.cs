@@ -26,6 +26,7 @@ public sealed class BackTranslator
 
     public string Table => _table;
     public int Entries { get; private set; }
+    private readonly bool _plain;
 
     public static BackTranslator For(string table, ThaiSegmenter seg)
     {
@@ -39,6 +40,8 @@ public sealed class BackTranslator
     private BackTranslator(string table, ThaiSegmenter seg)
     {
         _table = BrailleEngine.ResolveTable(table);
+        _plain = !TableCatalog.IsThai(table);
+        if (_plain) return;      // another language: liblouis back-translation, line by line
         _g0 = BrailleEngine.ResolveTable("th-g0.utb");
         var digits = Louis.Translate(_table, "0123456789").Cells;
         _numberSign = digits[0];
@@ -47,7 +50,8 @@ public sealed class BackTranslator
         // standard letter cells a–z (the same in every table; grade 2 adds a letter sign before single letters)
         int[] letterDots = { 0x01, 0x03, 0x09, 0x19, 0x11, 0x0B, 0x1B, 0x13, 0x0A, 0x1A, 0x05, 0x07, 0x0D, 0x1D, 0x15, 0x0F, 0x1F, 0x17, 0x0E, 0x1E, 0x25, 0x27, 0x3A, 0x2D, 0x3D, 0x35 };
         for (int k = 0; k < 26; k++) _latin[(char)(0x2800 + letterDots[k])] = (char)('a' + k);
-        _contracted = table.Contains("g2", StringComparison.OrdinalIgnoreCase) || table.EndsWith(".ctb", StringComparison.OrdinalIgnoreCase);
+        _contracted = TableCatalog.SplitThai(table) is var (g, e) ? g == "g2" || e.EndsWith("g2", StringComparison.Ordinal)
+            : table.EndsWith(".ctb", StringComparison.OrdinalIgnoreCase);
         if (_contracted)
         {
             _sepCells = Louis.Translate(_table, Sep).Cells;
@@ -186,6 +190,12 @@ public sealed class BackTranslator
     /// <summary>Decodes Unicode braille (blank cell \u2800 or space = word space; newlines kept).</summary>
     public string Decode(string cells)
     {
+        if (_plain)
+            return string.Join("\n", cells.Replace("\r", "").Split('\n').Select(l =>
+            {
+                if (l.Trim('\u2800', ' ').Length == 0) return "";
+                try { return Louis.BackTranslate(_table, l); } catch { return l; }
+            }));
         var lines = cells.Replace("\r", "").Split('\n');
         return string.Join("\n", lines.Select(DecodeLine));
     }

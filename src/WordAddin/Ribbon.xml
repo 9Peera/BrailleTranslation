@@ -13,6 +13,9 @@
           <button id="tbsRunningHead" label="แทรกหัวกระดาษ..." imageMso="HeaderInsertGallery" keytip="K" onAction="OnInsertRunningHead"
                   screentip="แทรกหัวกระดาษ (คีย์ลัดเริ่มต้น Ctrl+Alt+Shift+H)"
                   supertip="แทรก [[หัวกระดาษ …]] ที่เคอร์เซอร์ ตั้งแต่หน้าอักษรเบรลล์ถัดไป หัวกระดาษจะอยู่กึ่งกลางบรรทัดบนสุด ระหว่างเลขหน้าอักษรเบรลล์และเลขหน้าตาดี" />
+          <button id="tbsTactile" label="ภาพนูน..." imageMso="PictureInsertFromFile" keytip="N" onAction="OnTactile"
+                  screentip="ทำภาพนูนจากภาพ"
+                  supertip="เลือกภาพ ปรับให้เป็นลายเส้นหรือพื้นที่ทึบ แล้วแทรกในเอกสารเป็นภาพอักษรเบรลล์ หรือพิมพ์ภาพความละเอียดสูงผ่านไดรเวอร์ของเครื่องพิมพ์อักษรเบรลล์ (เช่น Index)" />
           <button id="tbsCorrect" label="แก้คำแปล..." imageMso="ReviewNewComment" keytip="C" onAction="OnCorrectWord"
                   screentip="แก้คำที่แปลผิด" supertip="เลือกคำในเอกสาร แล้วพิมพ์อักษรเบรลล์ที่ถูกต้อง (จุด หรือหกปุ่ม F D S J K L) หรือพิมพ์คำที่ถูกต้อง ระบบจะจำไว้ใช้ในการแปลครั้งต่อไป" />
         </group>
@@ -25,6 +28,19 @@
           <button id="tbsSavePef" label="บันทึก PEF..." keytip="F" onAction="OnSavePef" />
         </group>
         <group id="tbsGroupSettings" label="ตั้งค่า">
+          <menu id="tbsTranslation" label="การแปล" imageMso="TranslateMenu" keytip="G" size="large"
+                screentip="เลือกเกรดการแปลอย่างเร็ว"
+                supertip="เลือกเกรดภาษาไทยกับภาษาอังกฤษที่ใช้บ่อย ภาษาอื่นและชุดอื่นเลือกได้ในหน้าตั้งค่า">
+            <button id="tbsTrans0" label="ไทยเกรด 1 + อังกฤษ UEB เกรด 1 (ค่าเริ่มต้น)" keytip="1" onAction="OnTranslation0" />
+            <button id="tbsTrans1" label="ไทยเกรด 1 + อังกฤษ UEB เกรด 2" keytip="2" onAction="OnTranslation1" />
+            <button id="tbsTrans2" label="ไทยเกรด 2 + อังกฤษ UEB เกรด 2" keytip="3" onAction="OnTranslation2" />
+            <button id="tbsTrans3" label="ไทยเกรด 2 + อังกฤษ UEB เกรด 1" keytip="4" onAction="OnTranslation3" />
+            <button id="tbsTrans4" label="ไทยเกรด 0 + อังกฤษ UEB เกรด 1" keytip="5" onAction="OnTranslation4" />
+            <button id="tbsTrans5" label="ไทยเกรด 1 + อังกฤษ EBAE เกรด 1" keytip="6" onAction="OnTranslation5" />
+            <button id="tbsTrans6" label="ไทยเกรด 1 + อักษรเบรลล์คอมพิวเตอร์" keytip="7" onAction="OnTranslation6" />
+            <menuSeparator id="tbsTransSep" />
+            <button id="tbsTransMore" label="ภาษาและเกรดอื่น..." keytip="M" onAction="OnSettings" />
+          </menu>
           <button id="tbsSettings" label="ตั้งค่า..." size="large" imageMso="PropertySheet" keytip="O" onAction="OnSettings"
                   screentip="ตั้งค่าการแปล กระดาษ และเครื่องพิมพ์" />
           <button id="tbsReport" label="แจ้งปัญหา..." imageMso="Help" keytip="H" onAction="OnReportProblem"

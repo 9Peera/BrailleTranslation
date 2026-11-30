@@ -3,6 +3,8 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
+using ThaiBraille.WordAddin.Logic;
+
 namespace ThaiBraille.WordAddin
 {
     /// <summary>
@@ -58,6 +60,7 @@ namespace ThaiBraille.WordAddin
         public void OnCorrectWord(object control) { Run(c => c.CorrectSelectedWord()); }
         public void OnInsertPrintPage(object control) { Run(c => c.InsertPrintPage()); }
         public void OnInsertRunningHead(object control) { Run(c => c.InsertRunningHead()); }
+        public void OnTactile(object control) { Run(c => c.TactileGraphics()); }
         public void OnReportProblem(object control) { Run(c => c.ReportProblem()); }
         public void OnEmboss(object control) { Run(c => c.EmbossDirect()); }
         public void OnInkPrint(object control) { Run(c => c.InkPrintDirect()); }
@@ -65,6 +68,13 @@ namespace ThaiBraille.WordAddin
         public void OnSavePef(object control) { Run(c => c.SaveDirect("pef")); }
         public void OnSettings(object control) { Run(c => c.ShowSettings()); }
         public void OnAbout(object control) { Run(c => c.ShowAbout()); }
+        public void OnTranslation0(object control) { Run(c => c.UseTranslation(Translations.Presets[0])); }
+        public void OnTranslation1(object control) { Run(c => c.UseTranslation(Translations.Presets[1])); }
+        public void OnTranslation2(object control) { Run(c => c.UseTranslation(Translations.Presets[2])); }
+        public void OnTranslation3(object control) { Run(c => c.UseTranslation(Translations.Presets[3])); }
+        public void OnTranslation4(object control) { Run(c => c.UseTranslation(Translations.Presets[4])); }
+        public void OnTranslation5(object control) { Run(c => c.UseTranslation(Translations.Presets[5])); }
+        public void OnTranslation6(object control) { Run(c => c.UseTranslation(Translations.Presets[6])); }
 
         private void Run(Action<AddinController> action)
         {

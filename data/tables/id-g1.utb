@@ -1,0 +1,18 @@
+# Indonesian uncontracted braille (Braille Indonesia tanpa singkatan) for Thai Braille Studio.
+#
+#-index-name: Indonesian, uncontracted
+#-display-name: Indonesian uncontracted braille
+#+language: id
+#+type: literary
+#+contraction: no
+#+grade: 1
+#+dots: 6
+#
+# Indonesian braille uses the international Latin braille alphabet, with the capital sign (dot 6), the number
+# sign (dots 3456 with letters a–j) and the punctuation of English braille, as Malay braille does (liblouis
+# ms-my-g2.ctb is built on the same UEB grade 1 base). This table is that base; it has not yet been checked by
+# Indonesian braille readers — corrections in Thai Braille Studio apply to it like to any other table.
+#
+# Copyright (C) 2026 Peera Pilarit. LGPL-2.1-or-later, like liblouis.
+
+include en-ueb-g1.ctb

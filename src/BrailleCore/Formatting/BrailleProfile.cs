@@ -50,6 +50,13 @@ public sealed record BrailleProfile
 {
     /// <summary>Main liblouis table file: th-g0.utb (uncontracted), th-g1.utb (partial), th-g2.ctb (full contraction).</summary>
     public string Table { get; init; } = "th-g1.utb";
+
+    /// <summary>Thai table used for Thai text when the main table is another language (TableCatalog.ThaiWith).</summary>
+    public string ThaiTable { get; init; } = "th-g1.utb";
+
+    /// <summary>Table for text in another script found in the document: script (lao, khmer, myanmar, han, kana,
+    /// hangul) → table file. Scripts not listed use <see cref="TableCatalog.DefaultFor"/>.</summary>
+    public IReadOnlyDictionary<string, string> LanguageTables { get; init; } = new Dictionary<string, string>();
     public int CellsPerLine { get; init; } = 40;
     public int LinesPerPage { get; init; } = 25;
     /// <summary>Blank cells at the start of each paragraph (Thai convention still to be confirmed).</summary>

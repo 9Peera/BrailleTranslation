@@ -64,7 +64,7 @@ public static class AutoFormatter
         @"^(?:บทที่|ภาคที่|ส่วนที่|หมวดที่|ตอนที่|บทนำ|บทสรุป|คำนำ|สารบัญ|ภาคผนวก|บรรณานุกรม|chapter\b|part\b|appendix\b)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex SectionNumber = new(@"^(?:[0-9]+|[๐-๙]+)(?:\.(?:[0-9]+|[๐-๙]+))+\.?\s+\S", RegexOptions.CultureInvariant);
-    private static readonly Regex MarkerOnly = new(@"^\s*(?:\[\[[^\]\n]{1,80}\]\]\s*)+$", RegexOptions.CultureInvariant);
+    private static readonly Regex MarkerOnly = new(@"^\s*(?:\[\[[^\]\n]{1,400}\]\]\s*)+$", RegexOptions.CultureInvariant);
 
     private const string OpenPunct = "([{";
     private const string ClosePunct = ",.;:!?)]}";

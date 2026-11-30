@@ -9,11 +9,97 @@ BLANK = "⠀"
 # Perkins-style keys on a computer keyboard: F=1 D=2 S=3 J=4 K=5 L=6, A=7, ;=8.
 CHORD_BITS = {"f": 1, "d": 2, "s": 4, "j": 8, "k": 16, "l": 32, "a": 64, ";": 128}
 
-TABLES = (
-	("th-g0.utb", "ไทยเกรด 0 (แปลตามอักษรตัวพิมพ์)", "Thai grade 0 (letter for letter, as in print)"),
-	("th-g1.utb", "ไทยเกรด 1 (ค่าเริ่มต้น)", "Thai grade 1 (default)"),
-	("th-g2.ctb", "ไทยเกรด 2 (อักษรย่อ)", "Thai grade 2 (contracted)"),
+# ---- translation: main language; Thai grade + English code for Thai, or the language's grade.
+# Same choices as TableCatalog in the translator (a test checks the file names).
+THAI_GRADES = (
+	("g1", "ไทยเกรด 1 (ค่าเริ่มต้น)", "Thai grade 1 (default)"),
+	("g2", "ไทยเกรด 2 (อักษรย่อ)", "Thai grade 2 (contracted)"),
+	("g0", "ไทยเกรด 0 (แปลตามอักษรตัวพิมพ์)", "Thai grade 0 (letter for letter, as in print)"),
 )
+ENGLISH = (
+	("ueb-g1", "อังกฤษ UEB เกรด 1 (ไม่ย่อ)", "English UEB grade 1 (uncontracted)"),
+	("ueb-g2", "อังกฤษ UEB เกรด 2 (ย่อ)", "English UEB grade 2 (contracted)"),
+	("ebae-g1", "อังกฤษแบบอเมริกันเดิม (EBAE) เกรด 1", "English EBAE grade 1"),
+	("ebae-g2", "อังกฤษแบบอเมริกันเดิม (EBAE) เกรด 2", "English EBAE grade 2"),
+	("comp", "อักษรเบรลล์คอมพิวเตอร์ (รหัส อีเมล เว็บไซต์)", "computer braille (code, e-mail, web addresses)"),
+)
+_DEFAULT_ENGLISH = {"g0": "ueb-g1", "g1": "ueb-g1", "g2": "ueb-g2"}
+_THAI_FILE = {"g0": "th-g0.utb", "g1": "th-g1.utb", "g2": "th-g2.ctb"}
+
+# id, Thai name, English name, ((table, Thai grade name, English grade name), ...)
+LANGUAGES = (
+	("th", "ไทย (ค่าเริ่มต้น)", "Thai (default)", ()),
+	("lo", "ลาว", "Lao", (("lo-g1.utb", "ไม่ย่อ", "uncontracted"),)),
+	("km", "กัมพูชา (เขมร)", "Khmer", (("km-g1.utb", "ไม่ย่อ", "uncontracted"),)),
+	("my", "พม่า", "Burmese", (("my-g1.utb", "ไม่ย่อ", "uncontracted"), ("my-g2.ctb", "ย่อ", "contracted"))),
+	("vi", "เวียดนาม", "Vietnamese", (("vi-vn-g0.utb", "ไม่ย่อ", "uncontracted"), ("vi-vn-g1.ctb", "ย่อบางส่วน", "partly contracted"), ("vi-vn-g2.ctb", "ย่อเต็ม", "contracted"))),
+	("ms", "มลายู", "Malay", (("ms-my-g2.ctb", "ย่อ", "contracted"),)),
+	("id", "อินโดนีเซีย", "Indonesian", (("id-g1.utb", "ไม่ย่อ", "uncontracted"),)),
+	("fil", "ฟิลิปปินส์ (ตากาล็อก)", "Filipino", (("fil-g2.ctb", "ย่อ", "contracted"),)),
+	("en", "อังกฤษ", "English", (("en-ueb-g1.ctb", "UEB เกรด 1", "UEB grade 1"), ("en-ueb-g2.ctb", "UEB เกรด 2", "UEB grade 2"),
+		("en-us-g1.ctb", "EBAE เกรด 1", "EBAE grade 1"), ("en-us-g2.ctb", "EBAE เกรด 2", "EBAE grade 2"))),
+	("zh", "จีนกลาง (แผ่นดินใหญ่)", "Chinese (mainland)", (("zh-chn.ctb", "อักษรเบรลล์จีนปัจจุบัน", "current Chinese braille"),)),
+	("zh-tw", "จีนกลาง (ไต้หวัน)", "Chinese (Taiwan)", (("zh-tw.ctb", "จู้อิน", "Zhuyin"),)),
+	("yue", "กวางตุ้ง (ฮ่องกง)", "Cantonese (Hong Kong)", (("zh-hk.ctb", "ฮ่องกง", "Hong Kong"),)),
+	("ja", "ญี่ปุ่น", "Japanese", (("ja-rokutenkanji.utb", "6 จุด", "6-dot"), ("ja-kantenji.utb", "คันจิ 8 จุด (คันเท็นจิ)", "8-dot kanji (Kantenji)"))),
+	("ko", "เกาหลี", "Korean", (("ko-g1.ctb", "ไม่ย่อ", "uncontracted"), ("ko-g2.ctb", "ย่อ", "contracted"),
+		("ko-2006-g1.ctb", "ไม่ย่อ มาตรฐานปี 2006", "uncontracted, 2006 standard"), ("ko-2006-g2.ctb", "ย่อ มาตรฐานปี 2006", "contracted, 2006 standard"))),
+)
+
+# Quick switch (NVDA+Alt+G): the common Thai + English choices.
+PRESETS = ("th-g1.utb", "th-g1-ueb-g2.ctb", "th-g2.ctb", "th-g2-ueb-g1.ctb", "th-g0.utb", "th-g1-ebae-g1.ctb", "th-g1-comp.ctb")
+
+
+def thai_table(grade, english=None):
+	"""Thai grade (g0/g1/g2) + English key → table file; the defaults keep their original names."""
+	if grade not in _THAI_FILE:
+		grade = "g1"
+	if english not in [e[0] for e in ENGLISH]:
+		english = _DEFAULT_ENGLISH[grade]
+	return _THAI_FILE[grade] if english == _DEFAULT_ENGLISH[grade] else "th-%s-%s.ctb" % (grade, english)
+
+
+def split_thai(table):
+	"""(grade, english) of a Thai table, or None."""
+	for g in _THAI_FILE:
+		for e, _th, _en in ENGLISH:
+			if thai_table(g, e) == table:
+				return (g, e)
+	return None
+
+
+def language_of(table):
+	"""Index into LANGUAGES of the language a table is for (0 = Thai, also for unknown tables)."""
+	if split_thai(table):
+		return 0
+	for i, lang in enumerate(LANGUAGES):
+		if any(t[0] == table for t in lang[3]):
+			return i
+	return 0
+
+
+def is_known_table(table):
+	return language_of(table) != 0 or split_thai(table) is not None
+
+
+def describe_table(table, thai=True, thai_table_for_others="th-g1.utb"):
+	"""Short name of a translation: "ไทยเกรด 1 + อังกฤษ UEB เกรด 2", "ลาว ไม่ย่อ"."""
+	k = 1 if thai else 2
+	st = split_thai(table)
+	if st:
+		g = next(x for x in THAI_GRADES if x[0] == st[0])
+		e = next(x for x in ENGLISH if x[0] == st[1])
+		return "%s + %s" % (g[k].replace(" (ค่าเริ่มต้น)", "").replace(" (default)", ""), e[k])
+	lang = LANGUAGES[language_of(table)]
+	grade = next((t for t in lang[3] if t[0] == table), lang[3][0] if lang[3] else ("", "", ""))
+	return "%s %s" % (lang[k], grade[k])
+
+
+def next_preset(table):
+	"""The next quick-switch choice after table (wraps; an unlisted table goes to the first)."""
+	i = PRESETS.index(table) if table in PRESETS else -1
+	return PRESETS[(i + 1) % len(PRESETS)]
+
 
 def nice_margins(w, h, cells, lines, booklet):
 	"""Default margins (top, bottom, left, right): the text area centred with about half an inch (12.7 mm) on

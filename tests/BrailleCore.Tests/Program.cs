@@ -592,6 +592,8 @@ t.Test("plain text files: UTF-8, UTF-16, Thai ANSI (874), offsets kept", () =>
 ImportTests.Run(t);
 RepairTests.Run(t, seg);
 BackTests.Run(t, seg);
+LanguageTests.Run(t, seg);
+GraphicTests.Run(t, seg);
 
 return t.Summary();
 

@@ -30,7 +30,7 @@ typedef void(__cdecl* PFUNCPLUGINCMD)();
 struct FuncItem { wchar_t _itemName[64]; PFUNCPLUGINCMD _pFunc; int _cmdID; bool _init2Check; ShortcutKey* _pShKey; };
 
 static NppData npp;
-static const int kCommands = 11;
+static const int kCommands = 12;
 static FuncItem funcs[kCommands];
 static ShortcutKey keyPreview = { true, true, true, 'B' };   // Ctrl+Alt+Shift+B
 static ShortcutKey keyPrintPage = { true, true, true, 'P' }; // Ctrl+Alt+Shift+P (change in Settings > Shortcut Mapper)
@@ -211,7 +211,8 @@ static void Run(const wchar_t* mode, bool needText)
     SetFocus(s.sci);
 }
 
-// Inserts a marker returned by a Studio dialog at the cursor: "printpage" → [[หน้า n]], "header" → [[หัวกระดาษ …]].
+// Inserts a marker returned by a Studio dialog at the cursor: "printpage" → [[หน้า n]], "header" → [[หัวกระดาษ …]],
+// "tactile" → [[ภาพนูน …]] (the tactile graphics tool).
 // Studio gets the text before the cursor to suggest the next page / the running head in force.
 static void InsertMarker(const wchar_t* mode)
 {
@@ -237,6 +238,7 @@ static void InsertMarker(const wchar_t* mode)
 
 static void __cdecl CmdPrintPage() { InsertMarker(L"printpage"); }
 static void __cdecl CmdHeader() { InsertMarker(L"header"); }
+static void __cdecl CmdTactile() { InsertMarker(L"tactile"); }
 
 // Problem report: the selection (if any) goes along; Studio asks what happened and opens the filled-in e-mail.
 static void __cdecl CmdReport()
@@ -275,14 +277,15 @@ extern "C" __declspec(dllexport) void setInfo(NppData data)
     Set(0, L"แปลและแสดงตัวอย่างอักษรเบรลล์", CmdPreview, &keyPreview);
     Set(1, L"แทรกหน้าอ้างอิงตาดี...", CmdPrintPage, &keyPrintPage);
     Set(2, L"แทรกหัวกระดาษ...", CmdHeader, &keyHeader);
-    Set(3, L"แก้คำแปล...", CmdCorrect);
-    Set(4, L"พิมพ์อักษรเบรลล์...", CmdEmboss);
-    Set(5, L"พิมพ์เครื่องพิมพ์ปกติ", CmdInk);
-    Set(6, L"บันทึก BRF...", CmdSaveBrf);
-    Set(7, L"บันทึก PEF...", CmdSavePef);
-    Set(8, L"ตั้งค่า...", CmdSettings);
-    Set(9, L"แจ้งปัญหา...", CmdReport);
-    Set(10, L"เกี่ยวกับ", CmdAbout);
+    Set(3, L"ภาพนูน...", CmdTactile);
+    Set(4, L"แก้คำแปล...", CmdCorrect);
+    Set(5, L"พิมพ์อักษรเบรลล์...", CmdEmboss);
+    Set(6, L"พิมพ์เครื่องพิมพ์ปกติ", CmdInk);
+    Set(7, L"บันทึก BRF...", CmdSaveBrf);
+    Set(8, L"บันทึก PEF...", CmdSavePef);
+    Set(9, L"ตั้งค่า...", CmdSettings);
+    Set(10, L"แจ้งปัญหา...", CmdReport);
+    Set(11, L"เกี่ยวกับ", CmdAbout);
 }
 
 extern "C" __declspec(dllexport) FuncItem* getFuncsArray(int* count) { *count = kCommands; return funcs; }

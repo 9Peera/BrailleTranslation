@@ -69,6 +69,7 @@ static class Cli
             "ocr" => Ocr(o),
             "repair" => Repair(o),
             "back" => Back(o),
+            "tables" => ListTables(),
             "rules" => Rules(o),
             "dots" => Dots(o),
             "chord" => Chord(o),
@@ -171,6 +172,12 @@ static class Cli
         return r.Errors.Count == 0 ? 0 : 4;
     }
 
+    static int ListTables()
+    {
+        foreach (var t in TableCatalog.All) Console.WriteLine($"{t.File,-24} {t.DisplayName}");
+        return 0;
+    }
+
     static int Back(Opts o)
     {
         var table = o.Get("--table") ?? "th-g1.utb";
@@ -209,7 +216,9 @@ static class Cli
     {
         var p = new BrailleProfile
         {
-            Table = o.Get("--table") ?? "th-g1.utb",
+            Table = o.Get("--table") ?? (o.Get("--thai") is string g ? TableCatalog.ThaiWith(g, o.Get("--english"))
+                : o.Get("--english") is string e ? TableCatalog.ThaiWith("g1", e) : "th-g1.utb"),
+            ThaiTable = o.Get("--thai-table") ?? "th-g1.utb",
             CellsPerLine = o.Int("--width", 40),
             LinesPerPage = o.Int("--lines", 25),
             ParagraphIndent = o.Int("--indent", 2),

@@ -30,6 +30,7 @@ CONF_SECTION = "thaiBrailleStudio"
 CONF_SPEC = {
 	"serverPath": "string(default='')",
 	"table": "string(default='th-g1.utb')",
+	"thaiTable": "string(default='th-g1.utb')",
 	"paper": "string(default='braille-11x11.5')",
 	"width": "integer(default=0, min=0, max=200)",
 	"lines": "integer(default=0, min=0, max=200)",
@@ -94,7 +95,8 @@ def set_layout(key: str, kind: str):
 def profile_from_config() -> dict:
 	c = conf()
 	p = {
-		"table": c["table"],
+		"table": c["table"] if logic.is_known_table(c["table"]) else "th-g1.utb",
+		"thaiTable": c["thaiTable"] if logic.split_thai(c["thaiTable"]) else "th-g1.utb",
 		"paper": c["paper"],
 		"pageNumbers": c["pageNumbers"],
 		"printPages": c["printPages"],
@@ -260,6 +262,17 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		# Translators: spoken while translating.
 		ui.message(_("Translating to braille"))
 		self.translate(doc, lambda result: self.show_preview(doc, result))
+
+	@script(
+		# Translators: input gesture description.
+		description=_("Switches to the next common translation (Thai grade with English grade)"),
+		gesture="kb:NVDA+alt+g",
+	)
+	def script_nextTranslation(self, gesture):
+		c = conf()
+		c["table"] = logic.next_preset(c["table"])
+		# Translators: spoken after switching the translation; %s is e.g. "Thai grade 1 + English UEB grade 2".
+		ui.message(_("Translation: %s") % logic.describe_table(c["table"], is_thai_ui()))
 
 	@script(
 		# Translators: input gesture description.

@@ -33,10 +33,30 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 		thai = is_thai_ui()
 		h = guiHelper.BoxSizerHelper(self, sizer=settingsSizer)
 
-		# Translators: label of the braille table choice.
-		self.table = h.addLabeledControl(_("&Translation"), wx.Choice,
-			choices=[t[1] if thai else t[2] for t in logic.TABLES])
-		self.table.SetSelection(next((i for i, t in enumerate(logic.TABLES) if t[0] == c["table"]), 1))
+		# Translation: main language; Thai grade and the English code for Thai, or the grade of another language.
+		self._thai = thai
+		k = 1 if thai else 2
+		# Translators: label of the main language of the document.
+		self.lang = h.addLabeledControl(_("Main &language of the document"), wx.Choice, choices=[l[k] for l in logic.LANGUAGES])
+		# Translators: label of the Thai braille grade (also used for Thai words inside another language).
+		self.thaiGrade = h.addLabeledControl(_("Thai gra&de"), wx.Choice, choices=[g[k] for g in logic.THAI_GRADES])
+		# Translators: label of the braille code for English words in Thai text.
+		self.english = h.addLabeledControl(_("&English words in the document"), wx.Choice, choices=[e[k] for e in logic.ENGLISH])
+		# Translators: label of the braille grade of the chosen language (when it is not Thai).
+		self.langGrade = h.addLabeledControl(_("Grade of the lang&uage"), wx.Choice, choices=[""])
+		# Translators: label of the read-only line that says which translation is chosen.
+		self.transInfo = h.addLabeledControl(_("Translation chosen"), wx.TextCtrl, style=wx.TE_READONLY)
+		table = c["table"]
+		li = logic.language_of(table)
+		self.lang.SetSelection(li)
+		st = logic.split_thai(table if li == 0 else c["thaiTable"]) or ("g1", "ueb-g1")
+		self.thaiGrade.SetSelection(next(i for i, g in enumerate(logic.THAI_GRADES) if g[0] == st[0]))
+		self.english.SetSelection(next(i for i, e in enumerate(logic.ENGLISH) if e[0] == st[1]))
+		self._fill_lang_grades(None if li == 0 else table)
+		self.lang.Bind(wx.EVT_CHOICE, lambda e: (self._fill_lang_grades(None), self._show_translation()))
+		for ctl in (self.thaiGrade, self.english, self.langGrade):
+			ctl.Bind(wx.EVT_CHOICE, lambda e: self._show_translation())
+		self._show_translation()
 
 		# Translators: label of the paper type choice (each type says portrait or landscape).
 		self.paper = h.addLabeledControl(_("&Paper type"), wx.Choice,
@@ -168,6 +188,33 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 
 		threading.Thread(target=worker, name="ThaiBrailleStudio-ocr-test", daemon=True).start()
 
+	def _thai_table(self):
+		return logic.thai_table(logic.THAI_GRADES[self.thaiGrade.GetSelection()][0], logic.ENGLISH[self.english.GetSelection()][0])
+
+	def _table(self):
+		lang = logic.LANGUAGES[self.lang.GetSelection()]
+		if not lang[3]:
+			return self._thai_table()
+		return lang[3][max(0, min(len(lang[3]) - 1, self.langGrade.GetSelection()))][0]
+
+	def _fill_lang_grades(self, table):
+		lang = logic.LANGUAGES[self.lang.GetSelection()]
+		k = 1 if self._thai else 2
+		# Translators: shown as the grade when the main language is Thai.
+		items = [t[k] for t in lang[3]] or [_("(the Thai grade above)")]
+		self.langGrade.SetItems(items)
+		self.langGrade.SetSelection(next((i for i, t in enumerate(lang[3]) if t[0] == table), 0))
+		self.langGrade.Enable(len(lang[3]) > 1)
+		self.english.Enable(not lang[3])
+
+	def _show_translation(self):
+		table = self._table()
+		text = logic.describe_table(table, self._thai)
+		if logic.split_thai(table) is None:
+			# Translators: added when the main language is not Thai: Thai words use this grade.
+			text += " · " + _("Thai words: %s") % logic.describe_table(self._thai_table(), self._thai).split(" + ")[0]
+		self.transInfo.SetValue(text)
+
 	def on_browse(self, evt):
 		with wx.FileDialog(self, _("BrailleCore program"), wildcard="tbs.exe|tbs.exe", style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST) as fd:
 			if fd.ShowModal() == wx.ID_OK:
@@ -176,7 +223,8 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 	def onSave(self):
 		from . import CONF_SECTION
 		c = config.conf[CONF_SECTION]
-		c["table"] = logic.TABLES[self.table.GetSelection()][0]
+		c["table"] = self._table()
+		c["thaiTable"] = self._thai_table()
 		c["paper"] = logic.PAPERS[self.paper.GetSelection()][0]
 		c["width"] = self.width.GetValue()
 		c["lines"] = self.lines.GetValue()

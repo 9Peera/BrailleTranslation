@@ -27,7 +27,17 @@ public sealed record BrailleToken(string Cells, Segment Source)
 public sealed class BrailleTranslator
 {
     private readonly string _tableList;
-    public BrailleTranslator(string tableList) => _tableList = tableList;
+    private readonly Func<string?, string>? _tableFor;
+    private readonly Func<string?, int, string>? _tableAt;
+
+    /// <param name="tableFor">Table for a script (<see cref="Scripts.Of"/>); null = one table for everything.</param>
+    /// <param name="tableAt">Table for a script at a text position (sections switched by [[การแปล …]]).</param>
+    public BrailleTranslator(string tableList, Func<string?, string>? tableFor = null, Func<string?, int, string>? tableAt = null)
+    {
+        _tableAt = tableAt;
+        _tableList = tableList;
+        _tableFor = tableFor;
+    }
 
     public List<BrailleToken> Translate(IReadOnlyList<Segment> segments, bool spaceBetweenThaiWords)
     {
@@ -38,13 +48,37 @@ public sealed class BrailleTranslator
             if (segments[i].Kind == SegmentKind.Newline) { tokens.Add(new BrailleToken("", segments[i])); i++; continue; }
             int j = i;
             while (j < segments.Count && segments[j].Kind != SegmentKind.Newline) j++;
-            tokens.AddRange(TranslateParagraph(segments, i, j, spaceBetweenThaiWords));
+            // Runs of text in one script go through that script's table (Lao, Khmer, Chinese… inside a Thai
+            // document); spaces, digits and punctuation stay with the run they follow.
+            foreach (var (a, b, table) in Runs(segments, i, j))
+                tokens.AddRange(TranslateParagraph(segments, a, b, spaceBetweenThaiWords, table));
             i = j;
         }
         return tokens;
     }
 
-    private IEnumerable<BrailleToken> TranslateParagraph(IReadOnlyList<Segment> segs, int from, int to, bool spaceBetween)
+    private IEnumerable<(int From, int To, string Table)> Runs(IReadOnlyList<Segment> segs, int from, int to)
+    {
+        if (_tableFor is null && _tableAt is null) { yield return (from, to, _tableList); yield break; }
+        string For(string? script, int k) => _tableAt != null ? _tableAt(script, segs[k].Start) : _tableFor!(script);
+        // Chinese characters in a paragraph with kana are Japanese.
+        bool kana = false;
+        for (int k = from; k < to && !kana; k++) kana = Scripts.Of(segs[k].Text) == "kana";
+        string? current = null;
+        int start = from;
+        for (int k = from; k < to; k++)
+        {
+            var script = segs[k].IsThaiWord ? "thai" : Scripts.Of(segs[k].Replacement ?? segs[k].Text);
+            if (script == "han" && kana) script = "kana";
+            if (script is null) continue;                       // stays with the current run
+            var table = For(script, k);
+            if (current is null) { current = table; continue; }   // leading spaces/punctuation join the first run
+            if (table != current) { yield return (start, k, current); start = k; current = table; }
+        }
+        yield return (start, to, current ?? (to > from ? For(null, from) : _tableList));
+    }
+
+    private IEnumerable<BrailleToken> TranslateParagraph(IReadOnlyList<Segment> segs, int from, int to, bool spaceBetween, string? table = null)
     {
         int n = to - from;
         var sb = new StringBuilder();
@@ -57,7 +91,7 @@ public sealed class BrailleTranslator
             foreach (var c in text) { sb.Append(c); owner.Add(c == ThaiChars.Zwsp ? -1 : s); }
         }
         var t = sb.ToString();
-        var lr = Louis.Translate(_tableList, t);
+        var lr = Louis.Translate(table ?? _tableList, t);
 
         var cells = new StringBuilder[n];
         var cellSrc = new List<int>[n];

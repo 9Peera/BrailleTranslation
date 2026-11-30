@@ -50,7 +50,26 @@ public sealed class BrailleEngine
     public ThaiSegmenter Segmenter => _segmenter;
 
     /// <summary>liblouis table list: the Thai table by absolute path (its includes resolve from the same folder).</summary>
-    public string TableList => ResolveTable(Profile.Table);
+    public string TableList => ResolveTable(TableCatalog.Loadable(Profile.Table));
+
+    /// <summary>Table for Thai text: the main table when it is Thai, else the chosen Thai table.</summary>
+    public string ThaiTableList => TableCatalog.IsThai(Profile.Table) ? TableList : ResolveTable(Profile.ThaiTable);
+
+    /// <summary>
+    /// The table for text in <paramref name="script"/>: Thai → the Thai table; Latin, digits and punctuation → the
+    /// main table (the Thai tables carry the chosen English code); another script → the main table when it is that
+    /// language, else the table chosen for the script, else the catalogue's default for it.
+    /// </summary>
+    public string TableFor(string? script)
+    {
+        var main = TableCatalog.Find(Profile.Table);
+        if (script == "thai") return ThaiTableList;
+        if (script is null || script == "latin")
+            return main is null || main.Script is "thai" or "latin" ? TableList : ThaiTableList;
+        if (main?.Script == script) return TableList;
+        var file = Profile.LanguageTables.TryGetValue(script, out var f) ? f : TableCatalog.DefaultFor(script);
+        return file is null ? TableList : ResolveTable(TableCatalog.Loadable(file));
+    }
 
     public static string ResolveTable(string table) =>
         Path.IsPathRooted(table) ? table : DataPaths.Table(table);
@@ -76,23 +95,76 @@ public sealed class BrailleEngine
         var norm = ThaiNormalizer.Normalize(plain);
         var forced = rules?.ForcedWords() ?? Array.Empty<ForcedWord>();
         var segments = _segmenter.Segment(norm.Text, norm.HintBreaks, forced);
-        var tokens = new BrailleTranslator(TableList).Translate(segments, Profile.SpaceBetweenThaiWords);
+        int NormPos(int pos)
+        {
+            int k = Array.FindIndex(stripMap0, i => i >= pos); if (k < 0) k = plain.Length;
+            int n = Array.FindIndex(norm.SourceIndex, i => i >= k); return n < 0 ? norm.Text.Length : n;
+        }
+        // [[การแปล …]] switches the translation from that point (to the end, or to the next such marker).
+        var switches = new List<(int At, BrailleEngine? Engine)>();
+        string currentTable = Profile.Table;
+        foreach (var (pos, label, _) in marks.Where(m => m.Label.StartsWith(TranslationMarkPrefix, StringComparison.Ordinal)))
+        {
+            var file = TableCatalog.ParseChoice(label[TranslationMarkPrefix.Length..], currentTable);
+            currentTable = file ?? Profile.Table;
+            switches.Add((NormPos(pos), file is null || file == Profile.Table ? null : Switched(file)));
+        }
+        marks = marks.Where(m => !m.Label.StartsWith(TranslationMarkPrefix, StringComparison.Ordinal)).ToList();
+        Func<string?, int, string> tableAt = (script, at) =>
+        {
+            BrailleEngine? e = this;
+            foreach (var sw in switches) { if (sw.At <= at) e = sw.Engine ?? this; else break; }
+            return (e ?? this).TableFor(script);
+        };
+        var tokens = new BrailleTranslator(TableList, TableFor, switches.Count > 0 ? tableAt : null).Translate(segments, Profile.SpaceBetweenThaiWords);
         var finalStyles = styles ?? markupStyles;
         if (fmtStyles != null)   // Markdown headings (# …) win; the automatic layout decides the rest
             finalStyles = fmtStyles.Select((s, i) => i < markupStyles.Count && markupStyles[i] != ParagraphStyle.Body ? markupStyles[i] : s).ToList();
         // Marker positions: unmarked text → stripped text → normalized text.
-        var printMarks = new List<PrintPageMark>();
-        foreach (var (pos, label, header) in marks)
-        {
-            int k = Array.FindIndex(stripMap0, i => i >= pos); if (k < 0) k = plain.Length;
-            int n = Array.FindIndex(norm.SourceIndex, i => i >= k); if (n < 0) n = norm.Text.Length;
-            printMarks.Add(new PrintPageMark(n, label, header));
-        }
+        var printMarks = marks.Select(m => m.Label.StartsWith(GraphicMarkPrefix, StringComparison.Ordinal)
+            ? GraphicMark(NormPos(m.Pos), m.Label[GraphicMarkPrefix.Length..])
+            : new PrintPageMark(NormPos(m.Pos), m.Label, m.Header)).ToList();
         var doc = Layout(tokens, finalStyles, printMarks);
         var applied = segments.Where(s => s.RuleId is not null).Select(s => s.RuleId!.Value).ToList();
         var map = norm.SourceIndex.Select(i => i >= 0 && i < stripMap.Length ? stripMap[i] : i).ToArray();
         if (fmtMap != null) map = map.Select(i => i >= 0 && i < fmtMap.Length ? fmtMap[i] : (fmtMap.Length > 0 && i >= fmtMap.Length ? fmtMap[^1] + 1 : i)).ToArray();
         return new TranslationResult(norm, segments, tokens, doc, applied, finalStyles, map) { FormatReview = fmtReview, FormatStats = fmtStats };
+    }
+
+    /// <summary>
+    /// [[ภาพนูน ไฟล์ ตัวเลือก คำอธิบาย]] ([[graphic file options description]]; a path with spaces in quotes): the
+    /// picture as a braille-cell graphic as wide as the text area, with the description above it in braille.
+    /// Options (any order, before the description): แบบ=เส้น|พื้นที่|อัตโนมัติ, เข้ม=0–255, หนา=0–5, กลับสี.
+    /// </summary>
+    private PrintPageMark GraphicMark(int at, string spec)
+    {
+        string path, caption;
+        if (spec.StartsWith('"') && spec.IndexOf('"', 1) is int q && q > 0) { path = spec[1..q]; caption = spec[(q + 1)..].Trim(); }
+        else { int sp = spec.IndexOf(' '); path = sp < 0 ? spec : spec[..sp]; caption = sp < 0 ? "" : spec[(sp + 1)..].Trim(); }
+        if (!File.Exists(path)) throw new ArgumentException($"[[ภาพนูน …]]: ไม่พบไฟล์ภาพ {path} (ใช้ชื่อไฟล์แบบเต็ม ถ้ามีช่องว่างให้ใส่ในเครื่องหมายคำพูด)");
+        var (options, rest) = Graphics.TactileGraphic.ParseOptions(caption);
+        caption = rest;
+        var p = Profile;
+        int width = p.CellsPerLine - p.MarginLeft - p.MarginRight;
+        int height = p.LinesPerPage - p.MarginTop - p.MarginBottom
+            - (p.PageNumbers != PageNumberPosition.None || p.PrintPages != PrintPagePosition.None || p.RunningHead is not null ? 1 : 0);
+        var cap = caption.Length == 0 ? new List<string>() : HeaderLines(caption, width);
+        var rows = Graphics.TactileGraphic.ToCells(Graphics.GrayImage.Load(path), options, width, Math.Max(3, height - cap.Count));
+        return new PrintPageMark(at, "", false) { Graphic = cap.Concat(rows).ToList(), CaptionLines = cap.Count };
+    }
+
+    private readonly Dictionary<string, BrailleEngine> _switched = new();
+
+    /// <summary>An engine for the same document with another table ([[การแปล …]]); Thai words in a section in another
+    /// language use the document's Thai grade.</summary>
+    private BrailleEngine Switched(string file)
+    {
+        if (!_switched.TryGetValue(file, out var e))
+            _switched[file] = e = new BrailleEngine(Profile with
+            {
+                Table = file, ThaiTable = TableCatalog.IsThai(Profile.Table) ? Profile.Table : Profile.ThaiTable,
+            }, _segmenter);
+        return e;
     }
 
     /// <summary>Formats inside the margins, then places the result on the full page.</summary>
@@ -165,8 +237,13 @@ public sealed class BrailleEngine
     /// [[หัวกระดาษ ชื่อบท]] ([[header …]]); [[หัวกระดาษ]] alone removes the running head.
     /// </summary>
     public static readonly System.Text.RegularExpressions.Regex PrintPageMarker = new(
-        @"\[\[\s*(?:(?:หัวกระดาษ|header)(?<head>[^\]\n]{0,80})|(?:หน้าตาดี|หน้าอ้างอิงตาดี|หน้า|page|p)\s*([^\]\s]{1,12})\s*)\]\]",
+        @"\[\[\s*(?:(?:ภาพนูน|graphic|picture)\s+(?<pic>[^\]\n]{1,400})|(?:การแปล|translation)(?<trans>[^\]\n]{0,40})|(?:หัวกระดาษ|header)(?<head>[^\]\n]{0,80})|(?:หน้าตาดี|หน้าอ้างอิงตาดี|หน้า|page|p)\s*([^\]\s]{1,12})\s*)\]\]",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>Label prefix of a [[การแปล …]] marker in <see cref="ExtractPrintPages"/>' marks.</summary>
+    public const string TranslationMarkPrefix = "\u0001";
+    /// <summary>Label prefix of a [[ภาพนูน …]] marker.</summary>
+    public const string GraphicMarkPrefix = "\u0002";
 
     /// <summary>Removes print page markers. Returns the text, a map from each kept character to its original index,
     /// and each marker's position in the returned text with its label.</summary>
@@ -179,7 +256,9 @@ public sealed class BrailleEngine
         foreach (System.Text.RegularExpressions.Match m in PrintPageMarker.Matches(text))
         {
             for (int k = last; k < m.Index; k++) { sb.Append(text[k]); map.Add(k); }
-            if (m.Groups["head"].Success) marks.Add((sb.Length, m.Groups["head"].Value.Trim(), true));
+            if (m.Groups["pic"].Success) marks.Add((sb.Length, GraphicMarkPrefix + m.Groups["pic"].Value.Trim(), false));
+            else if (m.Groups["trans"].Success) marks.Add((sb.Length, TranslationMarkPrefix + m.Groups["trans"].Value.Trim(), false));
+            else if (m.Groups["head"].Success) marks.Add((sb.Length, m.Groups["head"].Value.Trim(), true));
             else marks.Add((sb.Length, m.Groups[1].Value, false));
             last = m.Index + m.Length;
         }

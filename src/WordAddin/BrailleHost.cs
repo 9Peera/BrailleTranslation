@@ -255,6 +255,17 @@ namespace ThaiBraille.WordAddin
             finally { Cursor.Current = old; }
         }
 
+        /// <summary>The braille of a short sample with a table (settings: shows what the chosen grades look like).</summary>
+        public string SampleBraille(string table, string text)
+        {
+            var p = new ThaiBraille.Client.BrailleProfileOptions
+            {
+                Table = table, ThaiTable = _settings.ThaiTable, Width = 120, Lines = 25, Indent = 0, PageNumbers = "None", Format = "Original",
+            };
+            var r = WithService(c => c.Translate(text, p));
+            return string.Join(" ", r.Pages.SelectMany(pg => pg.Lines).Select(l => l.Cells.Trim('\u2800', ' ')).Where(x => x.Length > 0));
+        }
+
         /// <summary>Runs the OCR update now and describes the result.</summary>
         public string UpdateOcrNow()
         {
@@ -300,6 +311,46 @@ namespace ThaiBraille.WordAddin
             if (MessageBox.Show(owner, msg, Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
             for (int i = 0; i < job.Sends; i++) RawPrinter.Send(_settings.Embosser, title + " (อักษรเบรลล์)", job.Data);
             MessageBox.Show(owner, "ส่งงานพิมพ์อักษรเบรลล์แล้ว", Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        // ---------------------------------------------------------------- tactile graphics (ภาพนูน)
+
+        public GraphicResult GraphicCells(Dictionary<string, object> options) { return WithService(c => c.GraphicCells(options)); }
+
+        public GraphicResult GraphicPage(Dictionary<string, object> options) { return WithService(c => c.GraphicPage(options)); }
+
+        /// <summary>A short text (a picture's title) as braille lines of at most <paramref name="width"/> cells.</summary>
+        public List<string> BrailleLines(string text, int width)
+        {
+            var p = _settings.ToProfile();
+            p.Width = Math.Max(4, width); p.Lines = 200; p.Indent = 0; p.PageNumbers = "None"; p.PrintPages = "None"; p.Format = "Original";
+            p.Paper = null; p.MarginTop = p.MarginBottom = p.MarginLeft = p.MarginRight = 0; p.RunningHead = null;
+            var r = WithService(c => c.Translate(text, p));
+            return r.Pages.SelectMany(pg => pg.Lines).Select(l => (l.Cells ?? "").TrimEnd('\u2800')).Where(l => l.Length > 0).ToList();
+        }
+
+        /// <summary>Sends a BRF (a braille-cell graphic) to the braille embosser chosen in the settings.</summary>
+        public void EmbossBrf(IWin32Window owner, string brf, string title)
+        {
+            if (string.IsNullOrWhiteSpace(_settings.Embosser))
+            {
+                MessageBox.Show(owner, "ยังไม่ได้เลือกเครื่องพิมพ์อักษรเบรลล์ — เลือกได้ในหน้าตั้งค่า", Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                ShowSettings(owner);
+                if (string.IsNullOrWhiteSpace(_settings.Embosser)) return;
+            }
+            var model = _settings.Model;
+            int cells = Math.Max(4, _settings.EffectiveCells), lines = Math.Max(3, _settings.EffectiveLines);
+            var job = Embossers.Job(model, brf, cells, lines, _settings.Duplex, 1, false);
+            int pages = brf.Count(ch => ch == '\f') + 1;
+            if (MessageBox.Show(owner, string.Format("ส่งภาพนูน \"{0}\" {1} หน้า ไปยัง \"{2}\"?", title, pages, _settings.Embosser),
+                    Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            for (int i = 0; i < job.Sends; i++) RawPrinter.Send(_settings.Embosser, title + " (ภาพนูน)", job.Data);
+        }
+
+        /// <summary>Opens the tactile graphics tool; <paramref name="insert"/> (Word, Notepad++) puts a [[ภาพนูน …]] marker in the document.</summary>
+        public void ShowTactile(IWin32Window owner, Action<string> insert)
+        {
+            using (var f = new TactileForm(this, insert)) f.ShowDialog(owner);
         }
 
         /// <summary>Widest line and longest page of a result (when the layout came from the paper size).</summary>
@@ -358,7 +409,7 @@ namespace ThaiBraille.WordAddin
 
         public void ShowSettings(IWin32Window owner)
         {
-            using (var f = new SettingsForm(_settings, UpdateOcrNow, TestOcr))
+            using (var f = new SettingsForm(_settings, UpdateOcrNow, TestOcr, sample: SampleBraille))
             {
                 if (f.ShowDialog(owner) != DialogResult.OK) return;
                 var old = _settings.ServerPath;
@@ -366,6 +417,17 @@ namespace ThaiBraille.WordAddin
                 SettingsStore.Save(_settings);
                 if (old != _settings.ServerPath && _client != null) { _client.Dispose(); _client = null; }
             }
+        }
+
+        /// <summary>Quick switch (ribbon menu, Studio key): use one of <see cref="Translations.Presets"/> and say so.</summary>
+        public string UseTranslation(string table)
+        {
+            if (!Translations.IsKnown(table)) throw new ArgumentException("ไม่รู้จักการแปล " + table);
+            _settings.Table = table;
+            SettingsStore.Save(_settings);
+            var msg = "การแปล: " + Translations.Describe(table, _settings.ThaiTable);
+            Status(msg);
+            return msg;
         }
 
         public void ShowAbout(IWin32Window owner, string product)

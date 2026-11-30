@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Printing;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 using ThaiBraille.WordAddin.Logic;
 
@@ -9,7 +10,13 @@ namespace ThaiBraille.WordAddin.UI
 {
     public sealed class SettingsForm : Form
     {
-        private readonly ComboBox _table = Combo(AddinSettings.TableNames);
+        // การแปล: main language; Thai grade + English code (Thai) or the language's grade (another language)
+        private readonly ComboBox _lang = Combo(Translations.Languages.Select(l => l.Name).ToArray());
+        private readonly ComboBox _thaiGrade = Combo(Translations.ThaiGradeNames);
+        private readonly ComboBox _english = Combo(Translations.EnglishNames);
+        private readonly ComboBox _langGrade = Combo(new string[0]);
+        private readonly TextBox _transInfo = new TextBox { ReadOnly = true, Multiline = true, Height = 44, Width = 420, TabStop = true, BorderStyle = BorderStyle.None };
+        private readonly Func<string, string, string> _sample;
         private readonly NumericUpDown _width = Num(0, 200);
         private readonly NumericUpDown _lines = Num(0, 200);
         private readonly NumericUpDown _indent = Num(0, 10);
@@ -52,15 +59,20 @@ namespace ThaiBraille.WordAddin.UI
 
         public AddinSettings Result { get; private set; }
 
-        public SettingsForm(AddinSettings s, Func<string> updateOcrNow = null, Func<string, string, string, string> testOcr = null, bool showShortcut = true)
+        public SettingsForm(AddinSettings s, Func<string> updateOcrNow = null, Func<string, string, string, string> testOcr = null, bool showShortcut = true,
+            Func<string, string, string> sample = null)
         {
+            _sample = sample;
             Text = "ตั้งค่า Thai Braille Studio";
             Font = new Font("Tahoma", 10f);
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent; AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink;
             Padding = new Padding(10);
 
-            _table.SelectedIndex = Math.Max(0, Array.IndexOf(AddinSettings.Tables, s.Table));
+            SetTranslation(s.Table, s.ThaiTable);
+            _lang.SelectedIndexChanged += (o, e) => { FillLangGrades(null); ShowTranslation(); };
+            foreach (var c in new[] { _thaiGrade, _english, _langGrade }) c.SelectedIndexChanged += (o, e) => ShowTranslation();
+            _transInfo.AccessibleName = "ผลการแปลที่เลือก และตัวอย่าง";
             _inkPaper = s.Paper;
             _reportContact = s.ReportContact;
             _width.Value = s.Width; _lines.Value = s.Lines; _indent.Value = s.Indent;
@@ -107,7 +119,11 @@ namespace ThaiBraille.WordAddin.UI
             _tesseract.AccessibleName = "ตำแหน่ง tesseract.exe (เว้นว่าง = หาอัตโนมัติ)";
 
             var t = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Fill };
-            Row(t, "การแปล (&G)", _table);
+            Row(t, "ภาษาหลักของเอกสาร (&G)", _lang);
+            Row(t, "เกรดภาษาไทย (&1)", _thaiGrade);
+            Row(t, "คำภาษาอังกฤษในเอกสาร (&2)", _english);
+            Row(t, "เกรดของภาษา (&3)", _langGrade);
+            Row(t, "", _transInfo);
             Row(t, "เครื่องพิมพ์อักษรเบรลล์ (&Y)", _model);
             Row(t, "ชนิดกระดาษ (&P)", _embPaper);
             Row(t, "", _paperInfo);
@@ -238,7 +254,7 @@ namespace ThaiBraille.WordAddin.UI
             var ink = paper != null && Array.IndexOf(AddinSettings.Papers, paper.Id) >= 0 ? paper.Id : (_inkPaper ?? "a4");
             return new AddinSettings
             {
-                Table = AddinSettings.Tables[_table.SelectedIndex], Paper = ink,
+                Table = SelectedTable(), ThaiTable = SelectedThaiTable(), Paper = ink,
                 MarginTop = (int)_mTop.Value, MarginBottom = (int)_mBottom.Value, MarginLeft = (int)_mLeft.Value, MarginRight = (int)_mRight.Value,
                 PrintPages = AddinSettings.PrintPageModes[Math.Max(0, _printPages.SelectedIndex)], PrintPageShortcut = _shortcut.Text.Trim(),
                 ReportContact = _reportContact ?? "",
@@ -349,6 +365,71 @@ namespace ThaiBraille.WordAddin.UI
         }
 
         private static NumericUpDown Num(int min, int max) { return new NumericUpDown { Minimum = min, Maximum = max, Width = 90 }; }
+
+        private TranslationLanguage SelectedLanguage => Translations.Languages[Math.Max(0, _lang.SelectedIndex)];
+
+        private string SelectedThaiTable() => Translations.ThaiTable(Translations.ThaiGrades[Math.Max(0, _thaiGrade.SelectedIndex)],
+            Translations.English[Math.Max(0, _english.SelectedIndex)]);
+
+        private string SelectedTable()
+        {
+            var l = SelectedLanguage;
+            return l.Id == "th" ? SelectedThaiTable() : l.Tables[Math.Max(0, Math.Min(l.Tables.Length - 1, _langGrade.SelectedIndex))];
+        }
+
+        private void SetTranslation(string table, string thaiTable)
+        {
+            var lang = Translations.LanguageOf(table);
+            _lang.SelectedIndex = Array.IndexOf(Translations.Languages, lang);
+            var th = Translations.SplitThai(lang.Id == "th" ? table : thaiTable) ?? Tuple.Create("g1", "ueb-g1");
+            _thaiGrade.SelectedIndex = Math.Max(0, Array.IndexOf(Translations.ThaiGrades, th.Item1));
+            _english.SelectedIndex = Math.Max(0, Array.IndexOf(Translations.English, th.Item2));
+            FillLangGrades(lang.Id == "th" ? null : table);
+            ShowTranslation();
+        }
+
+        private void FillLangGrades(string table)
+        {
+            var l = SelectedLanguage;
+            _langGrade.Items.Clear();
+            _langGrade.Items.AddRange(l.Id == "th" ? new object[] { "(ใช้เกรดภาษาไทยด้านบน)" } : l.GradeNames.Cast<object>().ToArray());
+            _langGrade.SelectedIndex = l.Id == "th" ? 0 : Math.Max(0, Array.IndexOf(l.Tables, table));
+            _langGrade.Enabled = l.Id != "th" && l.Tables.Length > 1;
+            // Thai grade stays available: it is used for Thai words inside another language too.
+            _english.Enabled = l.Id == "th";
+        }
+
+        private void ShowTranslation()
+        {
+            var table = SelectedTable();
+            var text = "ผลการแปล: " + Translations.Describe(table, SelectedThaiTable());
+            if (_sample != null)
+            {
+                const string sampleThai = "แมวกินปลา The cat 123";
+                var l = SelectedLanguage;
+                var sampleText = l.Id == "th" ? sampleThai : SampleOf(l.Id);
+                try { text += "\r\nตัวอย่าง: " + sampleText + " = " + _sample(table, sampleText); } catch { }
+            }
+            _transInfo.Text = text;
+        }
+
+        private static string SampleOf(string id)
+        {
+            switch (id)
+            {
+                case "lo": return "ສະບາຍດີ";
+                case "km": return "ជំរាបសួរ";
+                case "my": return "မင်္ဂလာပါ";
+                case "vi": return "Xin chào";
+                case "ms": case "id": return "Selamat pagi";
+                case "fil": return "Magandang umaga";
+                case "en": return "The cat and the dog";
+                case "zh": case "zh-tw": case "yue": return "你好";
+                case "ja": return "こんにちは";
+                case "ko": return "안녕하세요";
+                default: return "แมว";
+            }
+        }
 
         private static void Row(TableLayoutPanel t, string label, Control c)
         {

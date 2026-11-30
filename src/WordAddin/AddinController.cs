@@ -102,6 +102,24 @@ namespace ThaiBraille.WordAddin
             Status("แทรก " + marker + " แล้ว");
         }
 
+        /// <summary>ภาพนูน: the tool inserts [[ภาพนูน …]] as a paragraph of its own at the cursor.</summary>
+        public void TactileGraphics()
+        {
+            dynamic doc = null;
+            try { doc = _app.ActiveDocument; } catch { }
+            ShowTactile(Owner(), doc == null ? null : new Action<string>(marker =>
+            {
+                dynamic sel = _app.Selection;
+                int at = (int)sel.Start;
+                dynamic r = doc.Range(at, at);
+                // its own paragraph: a break before it unless at a paragraph start, and one after it
+                string before = at > 0 ? (string)doc.Range(at - 1, at).Text : "\r";
+                r.InsertAfter((before == "\r" ? "" : "\r") + marker + "\r");
+                sel.SetRange((int)r.End, (int)r.End);
+                Status("แทรกภาพนูนแล้ว: " + marker);
+            }));
+        }
+
         /// <summary>"แจ้งปัญหา" from the ribbon: the selected text (if any) is attached with its braille.</summary>
         public void ReportProblem()
         {
@@ -217,6 +235,13 @@ namespace ThaiBraille.WordAddin
 
             var s = AddinSettings.FromDictionary(new AddinSettings { Table = "th-g2.ctb", Copies = 3 }.ToDictionary());
             check(s.Table == "th-g2.ctb" && s.Copies == 3 && new AddinSettings().Table == "th-g1.utb", "settings round trip, grade 1 default");
+            var combo = AddinSettings.FromDictionary(new AddinSettings { Table = "th-g1-ebae-g2.ctb" }.ToDictionary());
+            check(combo.Table == "th-g1-ebae-g2.ctb" && Translations.ThaiTable("g2", "ueb-g1") == "th-g2-ueb-g1.ctb"
+                && Translations.ThaiTable("g1", "ueb-g1") == "th-g1.utb" && Translations.Presets.All(Translations.IsKnown)
+                && Translations.Describe("lo-g1.utb", "th-g2.ctb").StartsWith("ลาว"), "translation choices: Thai × English, other languages");
+            check(TactileLogic.Brf(new[] { "⠁⠃", "⠿" }, 1) == "AB\r\n\f=\r\n"
+                && TactileLogic.Marker(@"C:\My Pics\a.png", "แบบ=เส้น", "แผนที่") == "[[ภาพนูน \"C:\\My Pics\\a.png\" แบบ=เส้น แผนที่]]"
+                && TactileLogic.Options("Areas", 100, 1, true) == "แบบ=พื้นที่ เข้ม=100 หนา=1 กลับสี", "tactile graphics: BRF, marker, options");
 
             var src = WordText.Normalize("อักษรเบรลล์\rภาษาไทย\a");
             check(src.Length == "อักษรเบรลล์\rภาษาไทย\a".Length, "Word text keeps offsets");

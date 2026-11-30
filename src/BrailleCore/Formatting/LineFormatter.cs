@@ -6,7 +6,13 @@ namespace ThaiBraille.Core.Formatting;
 
 /// <summary>A print page reference: the print page labelled <c>Label</c> begins at normalized-text index <c>At</c>.
 /// <c>Header</c>: a running head marker instead ([[หัวกระดาษ …]]); an empty label removes the running head.</summary>
-public sealed record PrintPageMark(int At, string Label, bool Header = false);
+public sealed record PrintPageMark(int At, string Label, bool Header = false)
+{
+    /// <summary>A tactile graphic ([[ภาพนูน …]]): its caption lines, then its rows of braille cells.</summary>
+    public IReadOnlyList<string>? Graphic { get; init; }
+    /// <summary>How many of <see cref="Graphic"/>'s lines are the caption.</summary>
+    public int CaptionLines { get; init; }
+}
 
 /// <summary>Maps a run of cells on a line back to the source text (for routing keys and cursor sync).</summary>
 public sealed record CellSpan(int CellStart, int CellLength, int SourceStart, int SourceLength, ReviewFlag Flags, long? RuleId);
@@ -27,6 +33,9 @@ public sealed class BrailleLine
     public string? Header { get; set; }
     /// <summary>Running head line at the top of a page.</summary>
     public bool IsHeader { get; set; }
+    /// <summary>A line of a tactile graphic or its caption; lines of one graphic share a group number (kept on one page).</summary>
+    public int GraphicGroup { get; set; }
+    public bool IsGraphic => GraphicGroup > 0;
     public List<CellSpan> Spans { get; } = new();
     public int Length => Cells.Length;
     public override string ToString() => Cells.ToString();
@@ -83,6 +92,7 @@ public sealed class LineFormatter
         public List<int> Breaks = new();
         public string? PrintPage;
         public bool HeaderMark;
+        public PrintPageMark? Graphic;
     }
 
     private string? _printLabel;
@@ -110,15 +120,17 @@ public sealed class LineFormatter
         _headerLines = headerLines;
         _runover = 0;
         _printCells = printNumberCells ?? (l => l);
+        _graphics = 0;
         var marks = (printMarks ?? Array.Empty<PrintPageMark>())
-            .Where(m => m.Header || _p.PrintPages != PrintPagePosition.None).OrderBy(m => m.At).ToList();
-        bool printMarksUsed = marks.Any(m => !m.Header);
+            .Where(m => m.Header || m.Graphic is not null || _p.PrintPages != PrintPagePosition.None).OrderBy(m => m.At).ToList();
+        bool printMarksUsed = marks.Any(m => !m.Header && m.Graphic is null);
         var doc = new BrailleDocument { CellsPerLine = _p.CellsPerLine, LinesPerPage = _p.LinesPerPage };
         var lines = new List<BrailleLine>();
         BrailleLine line = StartParagraph(lines);
 
         foreach (var (unit, isSpace, isNewline) in Units(tokens, marks))
         {
+            if (unit.Graphic is not null) { line = InsertGraphic(lines, line, unit.Graphic); continue; }
             if (unit.PrintPage is not null)
             {
                 if (unit.HeaderMark) { _header = unit.PrintPage.Length == 0 ? null : unit.PrintPage; if (IsLineEmpty(line)) line.Header = _header; }
@@ -167,6 +179,28 @@ public sealed class LineFormatter
         foreach (var l in lines.Where(l => l.Paragraph >= 0 && Style(l.Paragraph) == ParagraphStyle.Heading1)) Centre(l);
         Paginate(doc, lines, pageNumberCells, corner: printMarksUsed && _p.PrintPages is PrintPagePosition.TopCorner or PrintPagePosition.Both);
         return doc;
+    }
+
+    private int _graphics;
+
+    /// <summary>A tactile graphic on lines of its own (caption first), then the text goes on in a new line.</summary>
+    private BrailleLine InsertGraphic(List<BrailleLine> lines, BrailleLine line, PrintPageMark g)
+    {
+        int keepIndent = IsLineEmpty(line) ? line.Length : _runover;
+        if (IsLineEmpty(line)) lines.Remove(line);
+        int group = ++_graphics;
+        for (int i = 0; i < g.Graphic!.Count; i++)
+        {
+            var l = new BrailleLine { Fixed = true, GraphicGroup = group, PrintPage = _printLabel, Header = _header, Paragraph = _para };
+            var row = g.Graphic[i];
+            if (i < g.CaptionLines) l.Cells.Append(row);
+            else l.Cells.Append(row.Length > _p.CellsPerLine ? row[.._p.CellsPerLine] : row);
+            lines.Add(l);
+        }
+        var next = new BrailleLine { Paragraph = _para, PrintPage = _printLabel, Header = _header };
+        if (keepIndent > 0) next.Cells.Append(BrailleCells.Blank, Math.Min(keepIndent, _p.CellsPerLine - 1));
+        lines.Add(next);
+        return next;
     }
 
     /// <summary>Starts print page <paramref name="label"/>: ends the current line, adds the change line (if wanted)
@@ -256,6 +290,14 @@ public sealed class LineFormatter
                 if (cut < bodyLines.Count && cut >= 1 && bodyLines.Take(cut).Any(l => !IsLineEmpty(l)))
                     bodyLines = bodyLines.Take(cut).ToList();
             }
+            // A tactile graphic stays on one page when it fits on a page; else it goes on to the next.
+            if (more && bodyLines.Count > 0 && bodyLines[^1].IsGraphic && k + bodyLines.Count < lines.Count
+                && lines[k + bodyLines.Count].GraphicGroup == bodyLines[^1].GraphicGroup)
+            {
+                int grp = bodyLines[^1].GraphicGroup;
+                int start = bodyLines.FindIndex(l => l.GraphicGroup == grp);
+                if (start > 0 && lines.Count(l => l.GraphicGroup == grp) <= body) bodyLines = bodyLines.Take(start).ToList();
+            }
             k += bodyLines.Count;
             page.Lines.AddRange(head);
             page.Lines.AddRange(bodyLines);
@@ -328,7 +370,7 @@ public sealed class LineFormatter
         return l;
     }
 
-    private static bool IsLineEmpty(BrailleLine l) => l.Spans.Count == 0 && !l.IsPrintPage;
+    private static bool IsLineEmpty(BrailleLine l) => l.Spans.Count == 0 && !l.IsPrintPage && !l.IsGraphic;
 
     private static void Append(BrailleLine line, Unit u, int from, int len)
     {
@@ -353,7 +395,7 @@ public sealed class LineFormatter
             if (mi < marks.Count && marks[mi].At <= t.Source.Start)
             {
                 if (cur is not null) { yield return (cur, false, false); cur = null; }
-                while (mi < marks.Count && marks[mi].At <= t.Source.Start) { var m = marks[mi++]; yield return (new Unit { PrintPage = m.Label, HeaderMark = m.Header }, false, false); }
+                while (mi < marks.Count && marks[mi].At <= t.Source.Start) { var m = marks[mi++]; yield return (MarkUnit(m), false, false); }
                 prev = null;
             }
             var kind = t.Source.Kind;
@@ -382,6 +424,9 @@ public sealed class LineFormatter
             prev = t;
         }
         if (cur is not null) yield return (cur, false, false);
-        while (mi < marks.Count) { var m = marks[mi++]; yield return (new Unit { PrintPage = m.Label, HeaderMark = m.Header }, false, false); }
+        while (mi < marks.Count) { var m = marks[mi++]; yield return (MarkUnit(m), false, false); }
     }
+
+    private static Unit MarkUnit(PrintPageMark m) =>
+        m.Graphic is not null ? new Unit { Graphic = m } : new Unit { PrintPage = m.Label, HeaderMark = m.Header };
 }
