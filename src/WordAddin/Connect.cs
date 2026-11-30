@@ -27,6 +27,8 @@ namespace ThaiBraille.WordAddin
             catch { }   // no shortcut, the ribbon button still works
             try { _headerKey = new KeyboardShortcut(() => _ctl == null ? "" : _ctl.Settings.HeaderShortcut, () => Run(c => c.InsertRunningHead())); }
             catch { }
+            // once a week, a minute after Word starts: a newer Thai Braille Studio on GitHub Releases?
+            try { _ctl.CheckForUpdatesInBackground(() => _ctl == null ? null : _ctl.Owner()); } catch { }
         }
 
         public void OnDisconnection(ext_DisconnectMode RemoveMode, ref Array custom)
@@ -70,6 +72,11 @@ namespace ThaiBraille.WordAddin
         public void OnSavePef(object control) { Run(c => c.SaveDirect("pef")); }
         public void OnSettings(object control) { Run(c => c.ShowSettings()); }
         public void OnAbout(object control) { Run(c => c.ShowAbout()); }
+        public void OnBatch(object control) { Run(c => c.StartBatch(c.Owner())); }
+        public void OnTeam(object control) { Run(c => c.ShowTeam(c.Owner())); }
+        public void OnBackup(object control) { Run(c => c.ShowBackup(c.Owner())); }
+        public void OnCheckUpdates(object control) { Run(c => c.CheckForUpdates(c.Owner())); }
+        public void OnHelp(object control) { Run(c => c.ShowHelp(c.Owner())); }
         public void OnTranslation0(object control) { Run(c => c.UseTranslation(Translations.Presets[0])); }
         public void OnTranslation1(object control) { Run(c => c.UseTranslation(Translations.Presets[1])); }
         public void OnTranslation2(object control) { Run(c => c.UseTranslation(Translations.Presets[2])); }

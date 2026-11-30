@@ -47,6 +47,7 @@ namespace ThaiBraille.Client
         public string ThaiTable;
         /// <summary>Script (lao, khmer, myanmar, han, kana, hangul) → table for text in that script.</summary>
         public Dictionary<string, string> LanguageTables;
+        public string TeamFolder;           // shared folder of approved team corrections
 
         /// <summary>The profile as the service's JSON object (for methods that take a "profile").</summary>
         public Dictionary<string, object> ToJsonPublic() { return ToJson(); }
@@ -71,6 +72,7 @@ namespace ThaiBraille.Client
             if (RunningHeadFirstPage) d["runningHeadFirstPage"] = true;
             if (!string.IsNullOrEmpty(ThaiTable)) d["thaiTable"] = ThaiTable;
             if (Book != null) d["book"] = Book;
+            if (!string.IsNullOrWhiteSpace(TeamFolder)) d["teamFolder"] = TeamFolder;
             if (!string.IsNullOrEmpty(Tables) && Tables != "Auto") d["tables"] = Tables;
             if (!string.IsNullOrEmpty(Notes) && Notes != "Paragraph") d["notes"] = Notes;
             if (LanguageTables != null && LanguageTables.Count > 0)
@@ -359,6 +361,44 @@ namespace ThaiBraille.Client
         }
 
         /// <summary>Imports TXT, MD, HTML, EPUB, DAISY 2.02/3, DOCX, PDF or an image (OCR) into translator text.</summary>
+        // ---------------- team corrections, backup of corrections, batch
+
+        public Dictionary<string, object> TeamStatus(string folder)
+        { return (Dictionary<string, object>)Call("team.status", new Dictionary<string, object> { { "folder", folder } }); }
+
+        public List<Dictionary<string, object>> TeamList(string folder)
+        { return ((List<object>)Call("team.list", new Dictionary<string, object> { { "folder", folder } })).Cast<Dictionary<string, object>>().ToList(); }
+
+        /// <summary>Sends one's own corrections (all, or the ids) to the team for approval; returns how many were new.</summary>
+        public int TeamPropose(string folder, string who, IEnumerable<long> ids = null)
+        {
+            var p = new Dictionary<string, object> { { "folder", folder }, { "who", who } };
+            if (ids != null) p["ids"] = ids.Cast<object>().ToList();
+            return Convert.ToInt32(((Dictionary<string, object>)Call("team.propose", p))["sent"]);
+        }
+
+        public List<Dictionary<string, object>> TeamProposals(string folder)
+        { return ((List<object>)Call("team.proposals", new Dictionary<string, object> { { "folder", folder } })).Cast<Dictionary<string, object>>().ToList(); }
+
+        /// <summary>Approves or rejects proposals (items as returned by TeamProposals).</summary>
+        public int TeamDecide(string folder, IEnumerable<Dictionary<string, object>> items, bool approve, string by)
+        {
+            var p = new Dictionary<string, object> { { "folder", folder }, { "approve", approve }, { "by", by }, { "items", items.Cast<object>().ToList() } };
+            return Convert.ToInt32(((Dictionary<string, object>)Call("team.decide", p))["count"]);
+        }
+
+        public bool TeamRemove(string folder, Dictionary<string, object> rule)
+        {
+            var p = new Dictionary<string, object>(rule) { ["folder"] = folder };
+            return (bool)((Dictionary<string, object>)Call("team.remove", p))["removed"];
+        }
+
+        public int ExportRules(string path)
+        { return Convert.ToInt32(((Dictionary<string, object>)Call("rules.export", new Dictionary<string, object> { { "path", path } }))["count"]); }
+
+        public int ImportRules(string path)
+        { return Convert.ToInt32(((Dictionary<string, object>)Call("rules.import", new Dictionary<string, object> { { "path", path } }))["added"]); }
+
         public ImportResult Import(string path, OcrOptions ocr = null)
         {
             var p = new Dictionary<string, object> { { "path", path } };

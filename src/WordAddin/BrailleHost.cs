@@ -36,7 +36,7 @@ namespace ThaiBraille.WordAddin
     /// Everything that is the same in Word, Notepad++ and the standalone app: the translator service, corrections,
     /// embossing, saving, settings. Hosts supply where document corrections live, the owner window and ink print.
     /// </summary>
-    public abstract class BrailleHost : IDisposable
+    public abstract partial class BrailleHost : IDisposable
     {
         public const string Caption = "Thai Braille Studio";
 
@@ -44,7 +44,7 @@ namespace ThaiBraille.WordAddin
         protected AddinSettings _settings;
         private readonly List<Dictionary<string, object>> _onceRules = new List<Dictionary<string, object>>();
 
-        protected BrailleHost() { _settings = SettingsStore.Load(); }
+        protected BrailleHost() { _settings = SettingsStore.Load(); InstallHelpKey(); }
 
         public AddinSettings Settings { get { return _settings; } }
 
@@ -186,9 +186,14 @@ namespace ThaiBraille.WordAddin
                     SaveDocRules(snap, list);
                     break;
                 default:
-                    WithService(c => braille
+                    var added = WithService(c => braille
                         ? c.AddBrailleCorrection(word, dots, _settings.Table, scope)
                         : c.AddTextCorrection(word, result, scope));
+                    // "ทั้งองค์กร" with a team folder: sent to the team for approval too
+                    object id;
+                    if (scope == "Organization" && !string.IsNullOrWhiteSpace(_settings.TeamFolder) && added != null && added.TryGetValue("Id", out id))
+                        try { WithService(c => c.TeamPropose(_settings.TeamFolder, Environment.UserName, new[] { Convert.ToInt64(id) })); }
+                        catch (Exception ex) { Status("ส่งคำแก้ให้ทีมไม่ได้: " + ex.Message); }
                     break;
             }
         }
@@ -376,7 +381,6 @@ namespace ThaiBraille.WordAddin
             bool booklet = _settings.Booklet;
             var checks = res.Checks;
             if (model.ThroughDriver) { EmbossThroughDriver(owner, res, title, model, checks); return; }
-            var job = Embossers.Job(model, res.Brf ?? "", cells, lines, _settings.Duplex, _settings.Copies, booklet);
             var msg = string.Format("ส่งอักษรเบรลล์ {0} หน้า ({1} ตัวอักษร × {2} บรรทัด{3}) ไปยัง \"{4}\" ({5}) จำนวน {6} ชุด?",
                 res.PageCount, cells, lines, booklet ? ", บุ๊กเล็ต" : _settings.Duplex && model.Duplex ? ", พิมพ์สองหน้า" : "", _settings.Embosser, model.Name, _settings.Copies);
             if (booklet) msg += "\n\nบุ๊กเล็ต: ตั้งชนิดการพิมพ์ (Print type) ที่แผงควบคุมของเครื่องเป็น booklet ก่อน แล้วใส่กระดาษแผ่นแนวนอน";
@@ -388,9 +392,19 @@ namespace ThaiBraille.WordAddin
             int words = res.Review.Count - checks.Count;
             if (words > 0) msg += string.Format("\n\nมี {0} คำที่ควรตรวจก่อนพิมพ์", words);
             if (res.HardSplits > 0) msg += string.Format("\nมีการตัดกลางคำ {0} ครั้ง", res.HardSplits);
-            if (MessageBox.Show(owner, msg, Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            string range = null;
+            var chosen = EmbossForm.Ask(owner, msg, res.Pages.Count, PageLabels(res), ref range);
+            if (chosen == null) return;
+            var brf = chosen.Count == res.Pages.Count ? res.Brf ?? "" : BrfPages.Select(res.Brf ?? "", chosen);
+            var job = Embossers.Job(model, brf, cells, lines, _settings.Duplex, _settings.Copies, booklet);
             for (int i = 0; i < job.Sends; i++) RawPrinter.Send(_settings.Embosser, title + " (อักษรเบรลล์)", job.Data);
-            MessageBox.Show(owner, "ส่งงานพิมพ์อักษรเบรลล์แล้ว", Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(owner, "ส่งงานพิมพ์อักษรเบรลล์แล้ว: " + PageRange.Describe(chosen, res.Pages.Count, PageLabels(res)), Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        /// <summary>The number printed on each braille page (ก2 for preliminary pages), for choosing pages to emboss.</summary>
+        public static List<string> PageLabels(TranslateResult res)
+        {
+            return res.Pages.Select(p => !string.IsNullOrEmpty(p.Label) ? p.Label : p.Prelim ? "" : p.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList();
         }
 
         /// <summary>ViewPlus and other driver embossers: each page drawn as dots at braille spacing, through Windows printing.</summary>
@@ -406,8 +420,10 @@ namespace ThaiBraille.WordAddin
                 "อักษรเบรลล์ถูกวาดเป็นจุดตามระยะมาตรฐาน (จุดห่าง 2.5 มม. ช่องห่าง 6.2 มม. บรรทัดห่าง 10 มม.)",
                 res.PageCount, _settings.Embosser, model.Name, _settings.Copies, paper.Name);
             if (checks.Count > 0) msg += string.Format("\n\nตรวจก่อนพิมพ์ {0} เรื่อง (F8 ในหน้าแสดงตัวอย่าง)", checks.Count);
-            if (MessageBox.Show(owner, msg, Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
-            DriverPrinter.Print(_settings.Embosser, title + " (อักษรเบรลล์)", pages, _settings.Copies);
+            string range = null;
+            var chosen = EmbossForm.Ask(owner, msg, res.Pages.Count, PageLabels(res), ref range);
+            if (chosen == null) return;
+            DriverPrinter.Print(_settings.Embosser, title + " (อักษรเบรลล์)", chosen.Select(i => pages[i]).ToList(), _settings.Copies);
             MessageBox.Show(owner, "ส่งงานพิมพ์อักษรเบรลล์ผ่านไดรเวอร์แล้ว", Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
@@ -455,17 +471,19 @@ namespace ThaiBraille.WordAddin
                 var paper = _settings.SelectedPaper;
                 float left = (float)Math.Max(0, (paper.WidthMm - paper.Cells * DriverPrinter.CellMm) / 2 + 1);
                 float top = (float)Math.Max(0, (paper.HeightMm - paper.Lines * DriverPrinter.LineMm) / 2 + 1);
-                var pagesDots = brf.Split('\f').Select(pg => DriverPrinter.BrailleDots(pg.Replace("\r", "").Split('\n')
+                var pagesDots = BrfPages.Split(brf).Select(pg => DriverPrinter.BrailleDots(pg.Replace("\r", "").Split('\n')
                     .Select(BrailleEditorForm.FromBrf).ToList(), left, top)).ToList();
-                if (MessageBox.Show(owner, string.Format("พิมพ์ \"{0}\" {1} หน้า ผ่านไดรเวอร์ของ \"{2}\"?", title, pagesDots.Count, _settings.Embosser),
-                        Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
-                DriverPrinter.Print(_settings.Embosser, title, pagesDots);
+                string r1 = null;
+                var c1 = EmbossForm.Ask(owner, string.Format("พิมพ์ \"{0}\" {1} หน้า ผ่านไดรเวอร์ของ \"{2}\"", title, pagesDots.Count, _settings.Embosser), pagesDots.Count, null, ref r1);
+                if (c1 == null) return;
+                DriverPrinter.Print(_settings.Embosser, title, c1.Select(i => pagesDots[i]).ToList());
                 return;
             }
-            var job = Embossers.Job(model, brf, cells, lines, _settings.Duplex, 1, false);
-            int pages = brf.Count(ch => ch == '\f') + 1;
-            if (MessageBox.Show(owner, string.Format("ส่งภาพนูน \"{0}\" {1} หน้า ไปยัง \"{2}\"?", title, pages, _settings.Embosser),
-                    Caption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            int pages = BrfPages.Split(brf).Count;
+            string r2 = null;
+            var c2 = EmbossForm.Ask(owner, string.Format("ส่ง \"{0}\" {1} หน้า ไปยัง \"{2}\"", title, pages, _settings.Embosser), pages, null, ref r2);
+            if (c2 == null) return;
+            var job = Embossers.Job(model, c2.Count == pages ? brf : BrfPages.Select(brf, c2), cells, lines, _settings.Duplex, 1, false);
             for (int i = 0; i < job.Sends; i++) RawPrinter.Send(_settings.Embosser, title + " (ภาพนูน)", job.Data);
         }
 
@@ -647,6 +665,8 @@ namespace ThaiBraille.WordAddin
 
         public virtual void Dispose()
         {
+            RemoveHelpKey();
+            if (_updateTimer != null) { _updateTimer.Stop(); _updateTimer.Dispose(); _updateTimer = null; }
             if (_client != null) { _client.Dispose(); _client = null; }
         }
     }

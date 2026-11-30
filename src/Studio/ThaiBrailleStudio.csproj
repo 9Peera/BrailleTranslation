@@ -20,6 +20,7 @@
   <ItemGroup>
     <Compile Include="..\BrailleCore.Client\BrailleCoreClient.cs" Link="Shared\BrailleCoreClient.cs" />
     <Compile Include="..\WordAddin\BrailleHost.cs" Link="Shared\BrailleHost.cs" />
+    <Compile Include="..\WordAddin\BrailleHost.Tools.cs" Link="Shared\BrailleHost.Tools.cs" />
     <Compile Include="..\WordAddin\RawPrinter.cs" Link="Shared\RawPrinter.cs" />
     <Compile Include="..\WordAddin\DriverPrinter.cs" Link="Shared\DriverPrinter.cs" />
     <Compile Include="..\WordAddin\SettingsStore.cs" Link="Shared\SettingsStore.cs" />
@@ -30,5 +31,7 @@
     <Reference Include="Microsoft.CSharp" />
     <Reference Include="System.Xml.Linq" />
     <Reference Include="System.Security" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
   </ItemGroup>
 </Project>

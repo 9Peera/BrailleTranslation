@@ -30,7 +30,7 @@ typedef void(__cdecl* PFUNCPLUGINCMD)();
 struct FuncItem { wchar_t _itemName[64]; PFUNCPLUGINCMD _pFunc; int _cmdID; bool _init2Check; ShortcutKey* _pShKey; };
 
 static NppData npp;
-static const int kCommands = 13;
+static const int kCommands = 16;
 static FuncItem funcs[kCommands];
 static ShortcutKey keyPreview = { true, true, true, 'B' };   // Ctrl+Alt+Shift+B
 static ShortcutKey keyPrintPage = { true, true, true, 'P' }; // Ctrl+Alt+Shift+P (change in Settings > Shortcut Mapper)
@@ -262,6 +262,9 @@ static void __cdecl CmdSavePef() { Run(L"save-pef", true); }
 static void __cdecl CmdSettings() { RunStudio(L"--mode settings"); }
 static void __cdecl CmdBook() { RunStudio(L"--mode book"); }
 static void __cdecl CmdAbout() { RunStudio(L"--mode about"); }
+static void __cdecl CmdBatch() { RunStudio(L"--mode batch --app Notepad++"); }
+static void __cdecl CmdTeam() { RunStudio(L"--mode team"); }
+static void __cdecl CmdHelp() { RunStudio(L"--mode help"); }
 
 static void Set(int i, const wchar_t* name, PFUNCPLUGINCMD f, ShortcutKey* key = nullptr)
 {
@@ -285,9 +288,12 @@ extern "C" __declspec(dllexport) void setInfo(NppData data)
     Set(7, L"บันทึก BRF...", CmdSaveBrf);
     Set(8, L"บันทึก PEF...", CmdSavePef);
     Set(9, L"หนังสือ (ปก สารบัญ แบ่งเล่ม)...", CmdBook);
-    Set(10, L"ตั้งค่า...", CmdSettings);
-    Set(11, L"แจ้งปัญหา...", CmdReport);
-    Set(12, L"เกี่ยวกับ", CmdAbout);
+    Set(10, L"แปลและพิมพ์ทั้งโฟลเดอร์...", CmdBatch);
+    Set(11, L"คำแก้ร่วมของทีม...", CmdTeam);
+    Set(12, L"ตั้งค่า...", CmdSettings);
+    Set(13, L"แจ้งปัญหา...", CmdReport);
+    Set(14, L"วิธีใช้ (คู่มือ)", CmdHelp);
+    Set(15, L"เกี่ยวกับ", CmdAbout);
 }
 
 extern "C" __declspec(dllexport) FuncItem* getFuncsArray(int* count) { *count = kCommands; return funcs; }

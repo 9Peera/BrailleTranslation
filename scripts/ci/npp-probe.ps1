@@ -21,7 +21,7 @@ if ($n -ne "Thai Braille Studio") { throw "getName: $n" }
 $t::setInfo((New-Object "$name+NppData"))
 $count = 0
 $items = $t::getFuncsArray([ref]$count)
-if ($count -ne 13) { throw "getFuncsArray count $count" }
+if ($count -ne 16) { throw "getFuncsArray count $count" }
 $first = [Runtime.InteropServices.Marshal]::PtrToStringUni($items)
 if ($first.Length -lt 5 -or [int]$first[0] -ne 0x0E41) { throw "first menu item name" }
 Write-Host ("ok  Notepad++ plugin " + [IntPtr]::Size * 8 + "-bit: " + $n + ", " + $count + " commands")

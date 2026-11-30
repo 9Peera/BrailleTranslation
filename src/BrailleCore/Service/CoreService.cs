@@ -104,6 +104,14 @@ public sealed class CoreService : IDisposable
                 "translate" => Translate(p),
                 "rules.add" => RulesAdd(p),
                 "rules.addBack" => RulesAddBack(p),
+                "rules.export" => RulesExport(p),
+                "rules.import" => RulesImport(p),
+                "team.status" => TeamStatus(p),
+                "team.list" => new JsonArray(Team(p).Approved().Select(r => (JsonNode)RuleJson(r)).ToArray()),
+                "team.propose" => TeamPropose(p),
+                "team.proposals" => TeamProposals(p),
+                "team.decide" => TeamDecide(p),
+                "team.remove" => new JsonObject { ["removed"] = Team(p).Remove(RuleFrom(p)) },
                 "rules.list" => RulesList(p),
                 "rules.disable" => RulesSetStatus(p, RuleStatus.Disabled),
                 "rules.approve" => RulesSetStatus(p, RuleStatus.Active),
@@ -619,6 +627,86 @@ public sealed class CoreService : IDisposable
 
     private JsonNode Shutdown() { _stop.Cancel(); return true; }
 
+    // ---------------- team corrections (shared folder) and backup ----------------
+
+    private static TeamRules Team(JsonObject p) => new(Str(p, "folder"));
+
+    /// <summary>A rule from {kind, source, result, table} (either case: as sent, or as rules.list / team.proposals give it).</summary>
+    private static CorrectionRule RuleFrom(JsonObject o)
+    {
+        string? Get(string k) => (o[k] ?? o[char.ToUpperInvariant(k[0]) + k[1..]])?.GetValue<string>();
+        return new CorrectionRule
+        {
+            Kind = Enum.Parse<RuleKind>(Get("kind") ?? "Braille", true),
+            Source = Get("source") ?? throw new ArgumentException("source?"), Result = Get("result") ?? "", Table = Get("table") ?? "*",
+            Note = Get("note"), CreatedBy = Get("createdBy"),
+        };
+    }
+
+    private static JsonNode TeamStatus(JsonObject p)
+    {
+        var t = Team(p);
+        bool reachable = Directory.Exists(t.Folder);
+        return new JsonObject
+        {
+            ["reachable"] = reachable, ["approved"] = reachable ? t.Approved().Count : 0,
+            ["proposals"] = reachable ? t.Proposals().Count : 0, ["path"] = t.RulesPath,
+        };
+    }
+
+    /// <summary>team.propose {folder, who, ids?}: sends one's own corrections (all active ones, or the ids) for approval.</summary>
+    private JsonNode TeamPropose(JsonObject p)
+    {
+        var ids = (p["ids"] as JsonArray)?.Select(x => x!.GetValue<long>()).ToHashSet();
+        var mine = Store().All().Where(r => r.Kind != RuleKind.Back && r.Scope is RuleScope.User or RuleScope.Organization && (ids is null || ids.Contains(r.Id)));
+        var who = p["who"]?.GetValue<string>() ?? Environment.UserName;
+        return new JsonObject { ["sent"] = Team(p).Propose(mine, who) };
+    }
+
+    private static JsonNode TeamProposals(JsonObject p)
+    {
+        var arr = new JsonArray();
+        foreach (var x in Team(p).Proposals())
+        {
+            var o = RuleJson(x.Rule);
+            o["file"] = x.File; o["who"] = x.Who; o["teamResult"] = x.TeamResult;
+            arr.Add(o);
+        }
+        return arr;
+    }
+
+    /// <summary>team.decide {folder, approve, by, items: [{file, kind, source, table, result}]}.</summary>
+    private static JsonNode TeamDecide(JsonObject p)
+    {
+        var items = (p["items"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+            .Select(o => (Str(o, "file"), RuleFrom(o))).ToList();
+        int n = Team(p).Decide(items, Bool(p, "approve", true), p["by"]?.GetValue<string>() ?? Environment.UserName);
+        return new JsonObject { ["count"] = n };
+    }
+
+    /// <summary>rules.export {path}: one's corrections as JSON (backup, moving to another computer).</summary>
+    private JsonNode RulesExport(JsonObject p)
+    {
+        var path = Str(p, "path");
+        Store().ExportJson(path);
+        return new JsonObject { ["count"] = Store().All().Count };
+    }
+
+    /// <summary>rules.import {path}: adds the corrections of a JSON file that are not here yet.</summary>
+    private JsonNode RulesImport(JsonObject p)
+    {
+        var rules = RuleSet.LoadJson(Str(p, "path"));
+        var have = Store().All(true);
+        int added = 0;
+        foreach (var r in rules)
+        {
+            if (have.Any(h => h.Kind == r.Kind && h.Source == r.Source && h.Table == r.Table && h.Result == r.Result)) continue;
+            Store().Add(r with { Id = 0 });
+            added++;
+        }
+        return new JsonObject { ["added"] = added, ["total"] = rules.Count };
+    }
+
     private static JsonObject RuleJson(CorrectionRule r) =>
         JsonNode.Parse(JsonSerializer.Serialize(r, CorrectionStore.Json))!.AsObject();
 
@@ -694,6 +782,9 @@ public sealed class CoreService : IDisposable
     private RuleSet? Rules(JsonObject p, string table)
     {
         var levels = new List<IEnumerable<CorrectionRule>>();
+        // the team's approved corrections first (organisation level): a person's own corrections win over them
+        var team = p["teamFolder"]?.GetValue<string>() ?? (p["profile"] as JsonObject)?["teamFolder"]?.GetValue<string>();
+        if (!string.IsNullOrWhiteSpace(team)) levels.Add(new TeamRules(team).Approved());
         if (Bool(p, "useUserRules", true) && _userRules is not null) levels.Add(_userRules.All());
         if (p["docRules"] is JsonArray doc)
             levels.Add(JsonSerializer.Deserialize<List<CorrectionRule>>(doc.ToJsonString(), CorrectionStore.Json)!
