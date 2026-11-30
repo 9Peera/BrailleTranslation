@@ -97,6 +97,31 @@ static class LanguageTests
             }
         });
 
+        t.Test("[[การแปล …]] choices", () =>
+        {
+            T.Eq<string?>("th-g2.ctb", TableCatalog.ParseChoice("ไทยเกรด 2", "th-g1.utb"));
+            T.Eq<string?>("th-g1-ueb-g2.ctb", TableCatalog.ParseChoice("อังกฤษ UEB 2", "th-g1.utb"));
+            T.Eq<string?>("th-g2-ebae-g1.ctb", TableCatalog.ParseChoice("ไทย 2 อังกฤษ EBAE 1", "th-g1.utb"));
+            T.Eq<string?>("th-g0-comp.ctb", TableCatalog.ParseChoice("g0 comp", "th-g1.utb"));
+            T.Eq<string?>("th-g2-comp.ctb", TableCatalog.ParseChoice("คอมพิวเตอร์", "th-g2.ctb"));
+            T.Eq<string?>("lo-g1.utb", TableCatalog.ParseChoice("ลาว", "th-g1.utb"));
+            T.Eq<string?>("ko-g2.ctb", TableCatalog.ParseChoice("เกาหลี ย่อ", "th-g1.utb"));
+            T.Eq<string?>("vi-vn-g2.ctb", TableCatalog.ParseChoice("vi-vn-g2.ctb", "th-g1.utb"));
+            T.Eq<string?>(null, TableCatalog.ParseChoice("เดิม", "th-g2.ctb"));
+            T.Throws(() => TableCatalog.ParseChoice("คลิงออน", "th-g1.utb"));
+        });
+
+        t.Test("[[การแปล …]] switches the translation from that point", () =>
+        {
+            var g1 = Cells("th-g1.utb", "the cat");
+            var g2 = Cells("th-g1-ueb-g2.ctb", "the cat");
+            var all = Cells("th-g1.utb", "the cat\n[[การแปล อังกฤษ UEB 2]]\nthe cat\n[[การแปล เดิม]]\nthe cat");
+            T.Eq(g1 + g2 + g1, all);
+            var mid = Cells("th-g1.utb", "the cat [[การแปล UEB 2]]the cat");
+            T.True(mid.StartsWith(g1) && mid.EndsWith(g2), mid);
+            T.Throws(() => Cells("th-g1.utb", "[[การแปล ไม่มี]]แมว"));
+        });
+
         t.Test("back-translation of another language", () =>
         {
             var bt = BackTranslator.For("id-g1.utb", seg);

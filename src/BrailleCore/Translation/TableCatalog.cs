@@ -95,6 +95,41 @@ public static class TableCatalog
     /// <summary>Default table for text in a script when the user chose none (the first one listed).</summary>
     public static string? DefaultFor(string script) => Others.FirstOrDefault(t => t.Script == script && t.Language != "en")?.File;
 
+    /// <summary>
+    /// Reads the choice in a [[การแปล …]] marker: a table file (lo-g1.utb); a Thai grade with or without English
+    /// (g2, ไทยเกรด 2, ไทย 2 อังกฤษ UEB 2, g1 ebae-g1); an English choice alone (อังกฤษ 2, UEB 2, EBAE 1,
+    /// คอมพิวเตอร์), which keeps the current Thai grade; a language name (ลาว, เกาหลี ย่อ). Empty, "เดิม",
+    /// "ค่าเริ่มต้น" or "default" → null (back to the document's translation). Unknown → ArgumentException.
+    /// </summary>
+    public static string? ParseChoice(string choice, string current)
+    {
+        var c = choice.Trim().ToLowerInvariant();
+        if (c.Length == 0 || c is "เดิม" or "ค่าเริ่มต้น" or "default" or "ปกติ") return null;
+        if (Find(c) is TableInfo exact) return exact.File;
+        var cur = SplitThai(current);
+        string? grade = null, english = null;
+        var g = System.Text.RegularExpressions.Regex.Match(c, @"(?:^|\s)(?:g|ไทยเกรด\s*|ไทย\s*เกรด\s*|ไทย\s*|thai\s*(?:grade\s*)?)([012])(?!\d)");
+        if (g.Success) grade = "g" + g.Groups[1].Value;
+        if (c.Contains("comp") || c.Contains("คอมพิวเตอร์")) english = "comp";
+        else
+        {
+            var e = System.Text.RegularExpressions.Regex.Match(c, @"(ueb|ebae|อังกฤษ|english|en)[\s-]*(?:เกรด|grade|g)?\s*([12])");
+            if (e.Success)
+            {
+                var code = e.Groups[1].Value is "ebae" || c.Contains("ebae") || c.Contains("อเมริกัน") ? "ebae" : "ueb";
+                english = code + "-g" + e.Groups[2].Value;
+            }
+        }
+        if (grade != null || english != null)
+            return ThaiWith(grade ?? cur?.Grade ?? "g1", english ?? (grade == null ? cur?.English : null)
+                ?? ThaiGrades.First(x => x.Key == (grade ?? cur?.Grade ?? "g1")).DefaultEnglish);
+        var lang = Others.Where(t => c.StartsWith(t.LanguageName.Split(' ')[0].ToLowerInvariant(), StringComparison.Ordinal)
+            || c.StartsWith(t.Language + " ", StringComparison.Ordinal) || c == t.Language).ToList();
+        if (lang.Count > 0)
+            return (lang.FirstOrDefault(t => c.Contains(t.GradeName.ToLowerInvariant())) ?? lang[0]).File;
+        throw new ArgumentException($"[[การแปล {choice}]]: ไม่รู้จักการแปลนี้ ใช้ เช่น ไทยเกรด 2, อังกฤษ UEB 2, ลาว, เดิม");
+    }
+
     /// <summary>The file to load: 32-bit-only tables have a 16-bit variant for liblouis built with 16-bit characters.</summary>
     public static string Loadable(string file)
     {
