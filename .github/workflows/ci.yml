@@ -76,7 +76,7 @@ jobs:
           Copy-Item build/npp-x64/Release/ThaiBrailleStudio.dll "$pkg/npp/x64/"
           Copy-Item build/npp-x86/Release/ThaiBrailleStudio.dll "$pkg/npp/x86/"
           Copy-Item scripts/install.ps1, scripts/install.cmd "$pkg/"
-          Copy-Item docs/word-addin.md, docs/notepad.md, docs/import.md, docs/back-translation.md, docs/typhoon-ocr.md, docs/layout.md, docs/report.md "$pkg/docs/"
+          Copy-Item docs/word-addin.md, docs/notepad.md, docs/import.md, docs/back-translation.md, docs/typhoon-ocr.md, docs/layout.md, docs/report.md, docs/formatting.md "$pkg/docs/"
       - name: Notepad++ plugin exports (64-bit and 32-bit)
         shell: pwsh
         run: |
@@ -104,7 +104,20 @@ jobs:
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "studio self test timed out" }
           Get-Content $r -Encoding UTF8
           if ($p.ExitCode -ne 0) { throw "studio self test" }
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ps -Uninstall
+          # Uninstall menu: Windows "Apps" entry and Start menu item run the copy kept in the install folder
+          $arp = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ThaiBrailleStudio"
+          if ($arp.DisplayName -ne "Thai Braille Studio" -or $arp.UninstallString -notmatch "uninstall\.ps1") { throw "Apps entry: $($arp | Out-String)" }
+          $un = "$env:LOCALAPPDATA\ThaiBrailleStudio\uninstall.ps1"
+          if (-not (Test-Path $un)) { throw "uninstall.ps1 not kept" }
+          $menu = [Environment]::GetFolderPath("Programs")
+          if (-not (Test-Path (Join-Path $menu "ถอนการติดตั้ง Thai Braille Studio.lnk"))) { Get-ChildItem $menu; throw "uninstall shortcut" }
+          Write-Host "Apps entry: $($arp.DisplayName) $($arp.DisplayVersion) — $($arp.UninstallString)"
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File $un -Uninstall
+          if ($LASTEXITCODE) { exit 1 }
+          if (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ThaiBrailleStudio") { throw "Apps entry left behind" }
+          if (Test-Path $un) { throw "uninstall.ps1 left behind" }
+          if (Test-Path "$env:LOCALAPPDATA\ThaiBrailleStudio\word") { throw "files left behind" }
+          if (Get-ChildItem $menu -Filter "*Thai Braille Studio*.lnk") { throw "Start menu items left behind" }
           foreach ($k in "HKCU:\Software\Classes\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}", "HKCU:\Software\Classes\Wow6432Node\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}", "HKCU:\Software\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin") {
             if (Test-Path $k) { throw "still registered: $k" }
           }
@@ -123,8 +136,10 @@ jobs:
           if (-not (Test-Path $plugin)) { throw "Notepad++ plugin not installed" }
           pwsh -NoProfile -File ./scripts/ci/npp-probe.ps1 $plugin   # separate process, so the DLL is unloaded before uninstall
           if ($LASTEXITCODE) { exit 1 }
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ps -AllUsers -Uninstall
+          if (-not (Test-Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ThaiBrailleStudio")) { throw "Apps entry (all users)" }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:ProgramFiles\ThaiBrailleStudio\uninstall.ps1" -AllUsers -Uninstall
           if ($LASTEXITCODE) { exit 1 }
+          if (Test-Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ThaiBrailleStudio") { throw "Apps entry left behind (all users)" }
           foreach ($k in "HKLM:\Software\Classes\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}", "HKLM:\Software\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin", "HKLM:\Software\WOW6432Node\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin", $plugin) {
             if (Test-Path $k) { throw "still installed: $k" }
           }

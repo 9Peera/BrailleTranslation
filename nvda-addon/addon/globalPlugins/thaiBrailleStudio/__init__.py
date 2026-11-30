@@ -36,6 +36,9 @@ CONF_SPEC = {
 	"pageNumbers": "string(default='TopLeft')",
 	"printPages": "string(default='TopCorner')",
 	"reportContact": "string(default='')",
+	"format": "string(default='Auto')",
+	"runningHead": "string(default='')",
+	"runningHeadFirstPage": "boolean(default=False)",
 	# margins of the default paper (braille-11x11.5); choosing another paper type sets its own
 	"marginTop": "integer(default=1, min=0, max=20)",
 	"marginBottom": "integer(default=0, min=0, max=20)",
@@ -77,6 +80,17 @@ def find_server() -> str | None:
 	return None
 
 
+# Layout corrections made with F4 in the preview during this NVDA session: [{"key", "kind"}].
+LAYOUT: list[dict] = []
+
+
+def set_layout(key: str, kind: str):
+	global LAYOUT
+	LAYOUT = [o for o in LAYOUT if o["key"] != key]
+	if key and kind != "auto":
+		LAYOUT.append({"key": key, "kind": kind})
+
+
 def profile_from_config() -> dict:
 	c = conf()
 	p = {
@@ -90,7 +104,13 @@ def profile_from_config() -> dict:
 		"marginRight": c["marginRight"],
 		"spaceWords": c["spaceWords"],
 		"reviewMarks": c["reviewMarks"],
+		"format": c["format"] if c["format"] in logic.FORMAT_MODES else "Auto",
+		"runningHeadFirstPage": c["runningHeadFirstPage"],
 	}
+	if c["runningHead"].strip():
+		p["runningHead"] = c["runningHead"].strip()
+	if LAYOUT:
+		p["formatOverrides"] = list(LAYOUT)
 	if c["width"]:
 		p["width"] = c["width"]
 	if c["lines"]:
@@ -275,6 +295,46 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		except Exception:  # noqa: BLE001
 			addon = "?"
 		return "NVDA %s, ส่วนเสริม ThaiBraille Studio %s" % (nvda, addon)
+
+	@script(
+		# Translators: input gesture description.
+		description=_("Inserts a running head ([[หัวกระดาษ …]]) at the cursor, from the next braille page on"),
+		gesture="kb:NVDA+alt+shift+h",
+	)
+	def script_insertRunningHead(self, gesture):
+		obj = api.getFocusObject()
+		try:
+			caret = obj.makeTextInfo(textInfos.POSITION_CARET)
+			before = obj.makeTextInfo(textInfos.POSITION_ALL)
+			before.setEndPoint(caret, "endToStart")
+			text = before.text
+		except (RuntimeError, NotImplementedError, LookupError, AttributeError):
+			ui.message(_("Not in an editable text field"))
+			return
+		import re
+		found = re.findall(r"\[\[\s*(?:หัวกระดาษ|header)([^\]\n]{0,80})\]\]", text, re.I)
+		suggested = found[-1].strip() if found else conf()["runningHead"]
+		wx.CallAfter(self.ask_running_head, suggested)
+
+	def ask_running_head(self, suggested: str):
+		gui.mainFrame.prePopup()
+		try:
+			# Translators: prompt and title of the running head dialog.
+			value = wx.GetTextFromUser(_("Running head from the next braille page (empty = none):"), _("Running head"), suggested, gui.mainFrame)
+		finally:
+			gui.mainFrame.postPopup()
+		if value is None:
+			return
+		import re
+		value = re.sub(r"[\[\]\r\n]+", " ", value).strip()[:80]
+		marker = logic.RUNNING_HEAD_MARKER % value if value else "[[หัวกระดาษ]]"
+
+		def send():
+			import brailleInput
+			brailleInput.handler.sendChars(marker)
+			ui.message(_("Inserted %s") % marker)
+
+		wx.CallLater(250, send)
 
 	@script(
 		# Translators: input gesture description.

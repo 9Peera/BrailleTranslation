@@ -320,3 +320,39 @@ msgstr "แจ้งปัญหา..."
 
 msgid "Cancel"
 msgstr "ยกเลิก"
+
+msgid "Inserts a running head ([[หัวกระดาษ …]]) at the cursor, from the next braille page on"
+msgstr "แทรกหัวกระดาษ ([[หัวกระดาษ …]]) ที่เคอร์เซอร์ ตั้งแต่หน้าอักษรเบรลล์ถัดไป"
+
+msgid "Running head from the next braille page (empty = none):"
+msgstr "หัวกระดาษตั้งแต่หน้าอักษรเบรลล์ถัดไป (ว่าง = ไม่แสดง):"
+
+msgid "Running head"
+msgstr "หัวกระดาษ"
+
+msgid "Put the caret on a line of text first"
+msgstr "วางเคอร์เซอร์บนบรรทัดข้อความก่อน"
+
+msgid "Lay out the paragraph “%s” as:"
+msgstr "จัดย่อหน้า “%s” เป็น:"
+
+msgid "Paragraph layout"
+msgstr "รูปแบบย่อหน้า"
+
+msgid "Layout changed, translating again"
+msgstr "เปลี่ยนรูปแบบแล้ว กำลังแปลใหม่"
+
+msgid "&Formatting"
+msgstr "การจัดรูปแบบ (&F)"
+
+msgid "automatic: one space between words, joined lines, paragraphs at cell 3, lists, headings"
+msgstr "จัดรูปแบบอัตโนมัติ: เว้นช่องเดียว รวมบรรทัด ย่อหน้าเซลล์ที่ 3 รายการ หัวเรื่อง (แนะนำ)"
+
+msgid "as typed"
+msgstr "ตามต้นฉบับ"
+
+msgid "Running &head"
+msgstr "หัวกระดาษ (&H)"
+
+msgid "Running head on the first page too"
+msgstr "แสดงหัวกระดาษในหน้าแรกด้วย"

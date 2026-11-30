@@ -32,6 +32,13 @@ namespace ThaiBraille.Client
         public string PageNumbers = "None"; // None, BottomRight, TopRight, TopLeft
         public string PrintPages = "TopCorner";  // print page references: None, Line, TopCorner, Both
         public int MarginTop, MarginBottom, MarginLeft, MarginRight;   // lines / cells
+        public string Format = "Auto";      // Auto (automatic formatting), Original (as typed), Custom (FormatRules)
+        /// <summary>Custom rules: collapseSpaces, tidyPunctuation, joinLines, detectHeadings, detectLists, flushLeftShortLines.</summary>
+        public Dictionary<string, bool> FormatRules;
+        /// <summary>Corrections of the automatic layout: key (first words of a paragraph) → kind (body, block, heading1-3, list, break, join).</summary>
+        public List<KeyValuePair<string, string>> FormatOverrides;
+        public string RunningHead;          // หัวกระดาษ (null = none)
+        public bool RunningHeadFirstPage;
 
         internal Dictionary<string, object> ToJson()
         {
@@ -45,6 +52,12 @@ namespace ThaiBraille.Client
             if (Lines.HasValue) d["lines"] = Lines.Value;
             if (Indent.HasValue) d["indent"] = Indent.Value;
             if (Paper != null) d["paper"] = Paper;
+            d["format"] = Format ?? "Auto";
+            if (FormatRules != null) d["formatRules"] = FormatRules.ToDictionary(kv => kv.Key, kv => (object)kv.Value);
+            if (FormatOverrides != null && FormatOverrides.Count > 0)
+                d["formatOverrides"] = FormatOverrides.Select(kv => (object)new Dictionary<string, object> { { "key", kv.Key }, { "kind", kv.Value } }).ToList();
+            if (!string.IsNullOrWhiteSpace(RunningHead)) d["runningHead"] = RunningHead.Trim();
+            if (RunningHeadFirstPage) d["runningHeadFirstPage"] = true;
             return d;
         }
     }
@@ -63,6 +76,8 @@ namespace ThaiBraille.Client
         public List<CellSpan> Spans = new List<CellSpan>();
         public bool IsPageNumber;
         public bool IsPrintPageChange;   // line of dots 3-6 with a print page number
+        public bool IsHeader;            // running head line
+        public int Paragraph = -1;       // paragraph of the laid-out text (-1 for layout lines)
         public string PrintPage;         // print page this line is on (null before the first marker)
 
         /// <summary>Source offset (in the text that was sent) for a routing-key press, or -1.</summary>
@@ -120,6 +135,8 @@ namespace ThaiBraille.Client
         public List<ReviewItem> Review = new List<ReviewItem>();
         public List<long> AppliedRuleIds = new List<long>();
         public int PageCount, LineCount, LongWordSplits, HardSplits;
+        /// <summary>What the automatic formatting did (spacesCollapsed, linesJoined, blankLinesRemoved, headings, listItems, blocks, overrides).</summary>
+        public Dictionary<string, int> FormatStats = new Dictionary<string, int>();
         public string Unicode, Brf, Pef;
     }
 
@@ -224,7 +241,9 @@ namespace ThaiBraille.Client
                 {
                     var line = new BrailleLine { Cells = (string)ln["cells"], IsPageNumber = ln.ContainsKey("pageNumber") && ln["pageNumber"] is bool && (bool)ln["pageNumber"],
                         IsPrintPageChange = ln.ContainsKey("printPageChange") && ln["printPageChange"] is bool && (bool)ln["printPageChange"],
-                        PrintPage = ln.ContainsKey("printPage") ? ln["printPage"] as string : null };
+                        PrintPage = ln.ContainsKey("printPage") ? ln["printPage"] as string : null,
+                        IsHeader = ln.ContainsKey("header") && ln["header"] is bool && (bool)ln["header"],
+                        Paragraph = ln.ContainsKey("paragraph") && ln["paragraph"] != null ? Int(ln["paragraph"]) : -1 };
                     foreach (Dictionary<string, object> sp in (List<object>)ln["spans"])
                         line.Spans.Add(new CellSpan
                         {
@@ -241,6 +260,9 @@ namespace ThaiBraille.Client
             var st = (Dictionary<string, object>)r["stats"];
             res.PageCount = Int(st["pages"]); res.LineCount = Int(st["lines"]);
             res.LongWordSplits = Int(st["longWordSplits"]); res.HardSplits = Int(st["hardSplits"]);
+            object fs;
+            if (st.TryGetValue("format", out fs) && fs is Dictionary<string, object>)
+                foreach (var kv in (Dictionary<string, object>)fs) res.FormatStats[kv.Key] = Int(kv.Value);
             res.Unicode = r["unicode"] as string; res.Brf = r["brf"] as string; res.Pef = r["pef"] as string;
             return res;
         }

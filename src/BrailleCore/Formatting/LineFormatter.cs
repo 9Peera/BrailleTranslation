@@ -4,8 +4,9 @@ using ThaiBraille.Core.Translation;
 
 namespace ThaiBraille.Core.Formatting;
 
-/// <summary>A print page reference: the print page labelled <c>Label</c> begins at normalized-text index <c>At</c>.</summary>
-public sealed record PrintPageMark(int At, string Label);
+/// <summary>A print page reference: the print page labelled <c>Label</c> begins at normalized-text index <c>At</c>.
+/// <c>Header</c>: a running head marker instead ([[หัวกระดาษ …]]); an empty label removes the running head.</summary>
+public sealed record PrintPageMark(int At, string Label, bool Header = false);
 
 /// <summary>Maps a run of cells on a line back to the source text (for routing keys and cursor sync).</summary>
 public sealed record CellSpan(int CellStart, int CellLength, int SourceStart, int SourceLength, ReviewFlag Flags, long? RuleId);
@@ -22,6 +23,10 @@ public sealed class BrailleLine
     public bool IsPrintPage { get; set; }
     /// <summary>The print page this line is on (null before the first [[หน้า n]] marker).</summary>
     public string? PrintPage { get; set; }
+    /// <summary>The running head in force on this line (null = none).</summary>
+    public string? Header { get; set; }
+    /// <summary>Running head line at the top of a page.</summary>
+    public bool IsHeader { get; set; }
     public List<CellSpan> Spans { get; } = new();
     public int Length => Cells.Length;
     public override string ToString() => Cells.ToString();
@@ -77,9 +82,13 @@ public sealed class LineFormatter
         public List<CellSpan> Spans = new();
         public List<int> Breaks = new();
         public string? PrintPage;
+        public bool HeaderMark;
     }
 
     private string? _printLabel;
+    private string? _header;
+    private int _runover;
+    private Func<string, int, List<string>>? _headerLines;
     private Func<string, string>? _printCells;
 
     private IReadOnlyList<ParagraphStyle> _styles = Array.Empty<ParagraphStyle>();
@@ -92,26 +101,36 @@ public sealed class LineFormatter
     /// <param name="printNumberCells">Renders a print page label in braille.</param>
     public BrailleDocument Format(IReadOnlyList<BrailleToken> tokens, IReadOnlyList<ParagraphStyle>? styles = null,
         Func<int, string>? pageNumberCells = null, IReadOnlyList<PrintPageMark>? printMarks = null,
-        Func<string, string>? printNumberCells = null)
+        Func<string, string>? printNumberCells = null, Func<string, int, List<string>>? headerLines = null)
     {
         _styles = styles ?? Array.Empty<ParagraphStyle>();
         _para = 0;
         _printLabel = null;
+        _header = string.IsNullOrWhiteSpace(_p.RunningHead) ? null : _p.RunningHead!.Trim();
+        _headerLines = headerLines;
+        _runover = 0;
         _printCells = printNumberCells ?? (l => l);
-        var marks = _p.PrintPages == PrintPagePosition.None ? new List<PrintPageMark>() : (printMarks ?? Array.Empty<PrintPageMark>()).OrderBy(m => m.At).ToList();
+        var marks = (printMarks ?? Array.Empty<PrintPageMark>())
+            .Where(m => m.Header || _p.PrintPages != PrintPagePosition.None).OrderBy(m => m.At).ToList();
+        bool printMarksUsed = marks.Any(m => !m.Header);
         var doc = new BrailleDocument { CellsPerLine = _p.CellsPerLine, LinesPerPage = _p.LinesPerPage };
         var lines = new List<BrailleLine>();
         BrailleLine line = StartParagraph(lines);
 
         foreach (var (unit, isSpace, isNewline) in Units(tokens, marks))
         {
-            if (unit.PrintPage is not null) { line = PrintPageChange(lines, line, unit.PrintPage); continue; }
+            if (unit.PrintPage is not null)
+            {
+                if (unit.HeaderMark) { _header = unit.PrintPage.Length == 0 ? null : unit.PrintPage; if (IsLineEmpty(line)) line.Header = _header; }
+                else line = PrintPageChange(lines, line, unit.PrintPage);
+                continue;
+            }
             if (isNewline) { _para++; line = StartParagraph(lines); continue; }
             if (isSpace)
             {
                 if (IsLineEmpty(line)) continue;
                 if (line.Length + unit.Cells.Length <= _p.CellsPerLine) Append(line, unit, 0, unit.Cells.Length);
-                else line = NewLine(lines, false);
+                else line = NewLine(lines, _runover);
                 continue;
             }
             int pos = 0;
@@ -122,7 +141,7 @@ public sealed class LineFormatter
                 int remaining = unit.Cells.Length - pos;
                 int room = _p.CellsPerLine - line.Length;
                 if (remaining <= room) { Append(line, unit, pos, remaining); break; }
-                if (!IsLineEmpty(line) && remaining <= _p.CellsPerLine) { line = NewLine(lines, false); continue; }
+                if (!IsLineEmpty(line) && remaining <= _p.CellsPerLine) { line = NewLine(lines, _runover); continue; }
 
                 // Too long for the remaining room: split at the last syllable break that fits.
                 int cont = _p.ContinuationCell?.Length ?? 0;
@@ -130,7 +149,7 @@ public sealed class LineFormatter
                 int cut = unit.Breaks.Where(b => b > pos && b <= limit).DefaultIfEmpty(-1).Max();
                 if (cut < 0)
                 {
-                    if (!IsLineEmpty(line)) { line = NewLine(lines, false); continue; }
+                    if (!IsLineEmpty(line)) { line = NewLine(lines, _runover); continue; }
                     cut = Math.Max(pos + 1, limit);
                     doc.HardSplits++;
                 }
@@ -138,15 +157,15 @@ public sealed class LineFormatter
                 Append(line, unit, pos, cut - pos);
                 if (cont > 0) line.Cells.Append(_p.ContinuationCell);
                 pos = cut;
-                line = NewLine(lines, false);
+                line = NewLine(lines, _runover);
             }
         }
 
         // Drop trailing blank lines (and a print page change with nothing after it), centre headings, then paginate.
         while (lines.Count > 0 && (IsLineEmpty(lines[^1]) || lines[^1].IsPrintPage)) lines.RemoveAt(lines.Count - 1);
         lines.RemoveAll(l => IsLineEmpty(l) && !l.Fixed);
-        foreach (var l in lines.Where(l => l.Paragraph >= 0 && Style(l.Paragraph) != ParagraphStyle.Body)) Centre(l);
-        Paginate(doc, lines, pageNumberCells, corner: marks.Count > 0 && _p.PrintPages is PrintPagePosition.TopCorner or PrintPagePosition.Both);
+        foreach (var l in lines.Where(l => l.Paragraph >= 0 && Style(l.Paragraph) == ParagraphStyle.Heading1)) Centre(l);
+        Paginate(doc, lines, pageNumberCells, corner: printMarksUsed && _p.PrintPages is PrintPagePosition.TopCorner or PrintPagePosition.Both);
         return doc;
     }
 
@@ -154,7 +173,7 @@ public sealed class LineFormatter
     /// and continues on a new line (indented again if the marker was at the start of a paragraph).</summary>
     private BrailleLine PrintPageChange(List<BrailleLine> lines, BrailleLine line, string label)
     {
-        bool paraStart = IsLineEmpty(line) && line.Length > 0;
+        int keepIndent = IsLineEmpty(line) ? line.Length : _runover;
         if (IsLineEmpty(line)) lines.Remove(line);
         _printLabel = label;
         if (_p.PrintPages is PrintPagePosition.Line or PrintPagePosition.Both)
@@ -166,19 +185,19 @@ public sealed class LineFormatter
             sep.Cells.Append(number.Length <= _p.CellsPerLine ? number : number[.._p.CellsPerLine]);
             lines.Add(sep);
         }
-        var l = new BrailleLine { Paragraph = _para, PrintPage = label };
-        if (paraStart && _p.ParagraphIndent > 0) l.Cells.Append(BrailleCells.Blank, Math.Min(_p.ParagraphIndent, _p.CellsPerLine - 1));
+        var l = new BrailleLine { Paragraph = _para, PrintPage = label, Header = _header };
+        if (keepIndent > 0) l.Cells.Append(BrailleCells.Blank, Math.Min(keepIndent, _p.CellsPerLine - 1));
         lines.Add(l);
         return l;
     }
 
     private void Paginate(BrailleDocument doc, List<BrailleLine> lines, Func<int, string>? numberCells, bool corner)
     {
+        int W = _p.CellsPerLine;
         bool numbered = _p.PageNumbers != PageNumberPosition.None && numberCells is not null && _p.LinesPerPage > 1;
         bool numTop = numbered && _p.PageNumbers is PageNumberPosition.TopRight or PageNumberPosition.TopLeft;
-        bool top = numTop || (corner && _p.LinesPerPage > 2);
         bool bottom = numbered && _p.PageNumbers == PageNumberPosition.BottomRight;
-        int body = Math.Max(1, _p.LinesPerPage - (top ? 1 : 0) - (bottom ? 1 : 0));
+        bool anyHeader = _headerLines is not null && (!string.IsNullOrEmpty(_p.RunningHead) || lines.Any(l => l.Header is not null));
         int k = 0, n = 1;
         while (k < lines.Count || doc.Pages.Count == 0)
         {
@@ -186,35 +205,65 @@ public sealed class LineFormatter
             // A blank layout line is pointless at the top of a page; so is a print page change line when the
             // corner already shows the print page.
             while (k < lines.Count && ((lines[k].Fixed && IsLineEmpty(lines[k])) || (corner && lines[k].IsPrintPage))) k++;
-            var bodyLines = lines.Skip(k).Take(body).ToList();
-            // A print page change line is never the last line of a braille page: it moves to the next page.
-            if (bodyLines.Count > 1 && bodyLines[^1].IsPrintPage && k + bodyLines.Count < lines.Count) bodyLines.RemoveAt(bodyLines.Count - 1);
-            k += bodyLines.Count;
+            var firstLine = k < lines.Count ? lines[k] : null;
+
+            // ---- top of the page: braille page number, running head (centred, wrapping), print page number
+            string braille = numTop ? numberCells!(n) : "";
+            string? label = corner ? firstLine?.PrintPage : null;
+            string print = label is null ? "" : _printCells!(label);
+            bool brailleLeft = numTop && _p.PageNumbers == PageNumberPosition.TopLeft;
+            string left = brailleLeft ? braille : (numTop ? print : "");
+            string right = brailleLeft ? print : (numTop ? braille : print);
+            string? headText = anyHeader && (n > 1 || _p.RunningHeadFirstPage) ? (firstLine?.Header ?? (k >= lines.Count ? null : _header)) : null;
+            if (firstLine is null && n == 1) headText = _p.RunningHeadFirstPage ? _p.RunningHead : null;
+            var head = new List<BrailleLine>();
+            bool top = numTop || (corner && _p.LinesPerPage > 2) || headText is not null;
             if (top)
             {
-                // Braille page number at the top left or right; the print page number on the other side
-                // (at the right when the braille page number is not at the top).
-                var head = new BrailleLine { Fixed = true, IsPageNumber = numTop };
-                string braille = numTop ? numberCells!(n) : "";
-                string? label = corner ? bodyLines.FirstOrDefault()?.PrintPage : null;
-                string print = label is null ? "" : _printCells!(label);
-                bool brailleLeft = numTop && _p.PageNumbers == PageNumberPosition.TopLeft;
-                string left = brailleLeft ? braille : (numTop ? print : "");
-                string right = brailleLeft ? print : (numTop ? braille : print);
-                if (left.Length + right.Length + (left.Length > 0 && right.Length > 0 ? 1 : 0) <= _p.CellsPerLine)
+                var first = new BrailleLine { Fixed = true, IsPageNumber = numTop, PrintPage = label };
+                // The running head is centred on the page; on the number line it must keep two cells from each number.
+                int side = Math.Max(left.Length, right.Length);
+                int middle = side == 0 ? W : W - 2 * (side + 2);
+                var hl = headText is null ? new List<string>() : _headerLines!(headText, Math.Max(4, middle));
+                // Further lines of a long running head: same centre, same width as the first.
+                var rest = hl.Count > 1 && middle >= 4 ? hl.Skip(1).ToList() : new List<string>();
+                var row = new StringBuilder(new string(BrailleCells.Blank, W));
+                if (hl.Count > 0 && middle >= 4) Place(row, hl[0], (W - hl[0].Length) / 2);
+                Place(row, left, 0);
+                if (right.Length > 0) Place(row, right, W - right.Length);
+                first.Cells.Append(row.ToString().TrimEnd(BrailleCells.Blank));
+                first.IsHeader = hl.Count > 0;
+                head.Add(first);
+                foreach (var r in rest)
                 {
-                    head.Cells.Append(left);
-                    if (right.Length > 0) head.Cells.Append(BrailleCells.Blank, _p.CellsPerLine - left.Length - right.Length).Append(right);
+                    var hlLine = new BrailleLine { Fixed = true, IsHeader = true };
+                    hlLine.Cells.Append(BrailleCells.Blank, Math.Max(0, (W - r.Length) / 2)).Append(r);
+                    head.Add(hlLine);
                 }
-                head.PrintPage = label;
-                page.Lines.Add(head);
             }
+            int body = Math.Max(1, _p.LinesPerPage - head.Count - (bottom ? 1 : 0));
+
+            var bodyLines = lines.Skip(k).Take(body).ToList();
+            bool more = k + bodyLines.Count < lines.Count;
+            // A print page change line is never the last line of a braille page: it moves to the next page.
+            if (more && bodyLines.Count > 1 && bodyLines[^1].IsPrintPage) bodyLines.RemoveAt(bodyLines.Count - 1);
+            // A heading is never left at the foot of a page: it goes over with the text after it.
+            if (more)
+            {
+                int cut = bodyLines.Count;
+                while (cut > 1 && (IsHeadingLine(bodyLines[cut - 1]) || (bodyLines[cut - 1].Fixed && IsLineEmpty(bodyLines[cut - 1]))))
+                    cut--;
+                if (cut < bodyLines.Count && cut >= 1 && bodyLines.Take(cut).Any(l => !IsLineEmpty(l)))
+                    bodyLines = bodyLines.Take(cut).ToList();
+            }
+            k += bodyLines.Count;
+            page.Lines.AddRange(head);
             page.Lines.AddRange(bodyLines);
             if (bottom)
             {
                 var num = new BrailleLine { Fixed = true, IsPageNumber = true };
                 var cells = numberCells!(n);
-                if (cells.Length < _p.CellsPerLine) num.Cells.Append(BrailleCells.Blank, _p.CellsPerLine - cells.Length).Append(cells);
+                if (cells.Length < W) num.Cells.Append(BrailleCells.Blank, W - cells.Length).Append(cells);
                 while (page.Lines.Count < _p.LinesPerPage - 1) page.Lines.Add(new BrailleLine { Fixed = true });
                 page.Lines.Add(num);
             }
@@ -222,6 +271,13 @@ public sealed class LineFormatter
             n++;
             if (lines.Count == 0) break;
         }
+    }
+
+    private bool IsHeadingLine(BrailleLine l) => l.Paragraph >= 0 && !IsLineEmpty(l) && IsHeading(Style(l.Paragraph));
+
+    private static void Place(StringBuilder row, string cells, int at)
+    {
+        for (int i = 0; i < cells.Length && at + i < row.Length; i++) if (at + i >= 0) row[at + i] = cells[i];
     }
 
     /// <summary>Centres a heading line, shifting its routing spans.</summary>
@@ -238,20 +294,36 @@ public sealed class LineFormatter
     private BrailleLine StartParagraph(List<BrailleLine> lines)
     {
         var style = Style(_para);
-        if (style != ParagraphStyle.Body && lines.Any(l => !IsLineEmpty(l)))
+        // A blank line before a heading (never between paragraphs).
+        if (IsHeading(style) && lines.Any(l => !IsLineEmpty(l)))
         {
             if (lines.Count > 0 && IsLineEmpty(lines[^1]) && !lines[^1].Fixed) lines.RemoveAt(lines.Count - 1);
-            if (!(lines.Count > 0 && lines[^1].Fixed && IsLineEmpty(lines[^1]))) lines.Add(new BrailleLine { Fixed = true });
+            if (!(lines.Count > 0 && lines[^1].Fixed && IsLineEmpty(lines[^1]))) lines.Add(new BrailleLine { Fixed = true, Header = _header });
         }
-        return NewLine(lines, paragraphStart: style == ParagraphStyle.Body);
+        // First-line and runover positions (cells counted from the start of the text area):
+        // paragraph 3/1, heading 2 at 5/5, heading 3 at 1, block 1/1, list level n at 1+2(n−1) / 3+2(n−1).
+        int indent = Math.Max(0, _p.ParagraphIndent);
+        var (first, runover) = style switch
+        {
+            ParagraphStyle.Body => (indent, 0),
+            ParagraphStyle.Heading2 => (4, 4),
+            ParagraphStyle.List1 => (0, 2),
+            ParagraphStyle.List2 => (2, 4),
+            ParagraphStyle.List3 => (4, 6),
+            _ => (0, 0),
+        };
+        _runover = Math.Min(runover, Math.Max(0, _p.CellsPerLine / 3));
+        return NewLine(lines, Math.Min(first, Math.Max(0, _p.CellsPerLine / 3)));
     }
 
-    private BrailleLine NewLine(List<BrailleLine> lines, bool paragraphStart)
+    private static bool IsHeading(ParagraphStyle s) => s is ParagraphStyle.Heading1 or ParagraphStyle.Heading2 or ParagraphStyle.Heading3;
+
+    private BrailleLine NewLine(List<BrailleLine> lines, int indent)
     {
         // Reuse an empty last line instead of stacking blank lines (layout blank lines are kept).
         if (lines.Count > 0 && IsLineEmpty(lines[^1]) && !lines[^1].Fixed) lines.RemoveAt(lines.Count - 1);
-        var l = new BrailleLine { Paragraph = _para, PrintPage = _printLabel };
-        if (paragraphStart && _p.ParagraphIndent > 0) l.Cells.Append(BrailleCells.Blank, Math.Min(_p.ParagraphIndent, _p.CellsPerLine - 1));
+        var l = new BrailleLine { Paragraph = _para, PrintPage = _printLabel, Header = _header };
+        if (indent > 0) l.Cells.Append(BrailleCells.Blank, Math.Min(indent, _p.CellsPerLine - 1));
         lines.Add(l);
         return l;
     }
@@ -281,7 +353,7 @@ public sealed class LineFormatter
             if (mi < marks.Count && marks[mi].At <= t.Source.Start)
             {
                 if (cur is not null) { yield return (cur, false, false); cur = null; }
-                while (mi < marks.Count && marks[mi].At <= t.Source.Start) yield return (new Unit { PrintPage = marks[mi++].Label }, false, false);
+                while (mi < marks.Count && marks[mi].At <= t.Source.Start) { var m = marks[mi++]; yield return (new Unit { PrintPage = m.Label, HeaderMark = m.Header }, false, false); }
                 prev = null;
             }
             var kind = t.Source.Kind;
@@ -310,6 +382,6 @@ public sealed class LineFormatter
             prev = t;
         }
         if (cur is not null) yield return (cur, false, false);
-        while (mi < marks.Count) yield return (new Unit { PrintPage = marks[mi++].Label }, false, false);
+        while (mi < marks.Count) { var m = marks[mi++]; yield return (new Unit { PrintPage = m.Label, HeaderMark = m.Header }, false, false); }
     }
 }

@@ -61,6 +61,7 @@ public static class BrailleReader
         // Every line a paragraph start (one-line paragraphs): the smallest indent includes the paragraph indent.
         if (margin >= indent && !leads.Contains(margin + indent)) margin -= indent;
         List<string>? cur = null;
+        int prevEnd = 0;
         void Flush() { if (cur != null && cur.Count > 0) paras.Add(new Paragraph(cur, false)); cur = null; }
         foreach (var page in pages)
         {
@@ -83,8 +84,13 @@ public static class BrailleReader
                 {
                     Flush(); paras.Add(new Paragraph(new List<string> { body }, true)); continue;   // centred: heading
                 }
-                if (lead == indent || cur == null) { Flush(); cur = new List<string> { body }; continue; }
+                if (lead == indent || cur == null) { Flush(); cur = new List<string> { body }; prevEnd = raw.Length; continue; }
+                // A line at the left margin continues the paragraph only if the line above was (nearly) full:
+                // after a short line it is a new flush-left paragraph (lists, addresses, automatic layout).
+                int firstUnit = body.IndexOf('⠀'); if (firstUnit < 0) firstUnit = body.Length;
+                if (prevEnd + 1 + Math.Min(firstUnit, 10) <= width) { Flush(); cur = new List<string> { body }; prevEnd = raw.Length; continue; }
                 cur.Add(body);   // continuation: the formatter broke the line at a space or between Thai words
+                prevEnd = raw.Length;
             }
         }
         Flush();

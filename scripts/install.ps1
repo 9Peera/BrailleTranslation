@@ -14,6 +14,9 @@
   powershell -ExecutionPolicy Bypass -File install.ps1
   powershell -ExecutionPolicy Bypass -File install.ps1 -AllUsers        (as administrator)
   powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
+
+  Removing: Start menu → "ถอนการติดตั้ง Thai Braille Studio", or Windows Settings → Apps → Thai Braille Studio.
+  Both run the copy of this script kept in the install folder (uninstall.ps1 -Uninstall -Gui).
 #>
 param(
     [string]$Package = $PSScriptRoot,
@@ -23,7 +26,8 @@ param(
     [switch]$NoWord,
     [switch]$NoNotepadPlusPlus,
     [switch]$NoShortcuts,
-    [switch]$Test
+    [switch]$Test,
+    [switch]$Gui            # asks and reports with message boxes (Start menu and Windows "Apps" uninstall)
 )
 $ErrorActionPreference = "Stop"
 
@@ -33,6 +37,29 @@ $ClassName = "ThaiBraille.WordAddin.Connect"
 $ShortcutName = "Thai Braille Studio"
 $SendToName = "อักษรเบรลล์ (Thai Braille Studio)"
 $ReportName = "แจ้งปัญหา Thai Braille Studio"
+$UninstallName = "ถอนการติดตั้ง Thai Braille Studio"
+$Title = "Thai Braille Studio"
+$UninstallKeyName = "ThaiBrailleStudio"
+
+if ($Gui) { Add-Type -AssemblyName System.Windows.Forms }
+function Show-Message([string]$text, [string]$buttons = "OK", [string]$icon = "Information") {
+    if (-not $Gui) { Write-Host $text; return "OK" }
+    # A top-most owner keeps the message in front (the uninstall runs without a console window).
+    $owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false; WindowState = "Minimized" }
+    try { return [System.Windows.Forms.MessageBox]::Show($owner, $text, $Title, $buttons, $icon).ToString() } finally { $owner.Dispose() }
+}
+
+# The Start menu / Apps uninstall of an all-users install asks Windows for administrator rights itself.
+if ($Gui -and $AllUsers) {
+    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if (-not $isAdmin) {
+        $args2 = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", "`"$PSCommandPath`"", "-AllUsers", "-Gui")
+        if ($Target) { $args2 += @("-Target", "`"$Target`"") }
+        if ($Uninstall) { $args2 += "-Uninstall" }
+        try { Start-Process powershell.exe -Verb RunAs -ArgumentList $args2 } catch { Show-Message "ต้องใช้สิทธิ์ผู้ดูแลระบบจึงถอนการติดตั้งสำหรับทุกผู้ใช้ได้" "OK" "Warning" | Out-Null }
+        return
+    }
+}
 
 if ($AllUsers) {
     $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -51,6 +78,8 @@ if ($AllUsers) {
 $ClassRoots = @("$Hive\Software\Classes", "$Hive\Software\Classes\Wow6432Node")   # 64-bit and 32-bit Office
 $AppKey = "$Hive\Software\ThaiBrailleStudio"
 $SendToDir = [Environment]::GetFolderPath("SendTo")
+$UninstallKey = "$Hive\Software\Microsoft\Windows\CurrentVersion\Uninstall\$UninstallKeyName"
+$UninstallScript = Join-Path $Target "uninstall.ps1"
 
 function Remove-WordRegistration {
     foreach ($root in $ClassRoots) {
@@ -127,6 +156,17 @@ function New-Shortcut([string]$path, [string]$target, [string]$description, [str
     Move-Item -LiteralPath $tmp -Destination $path -Force
 }
 
+if ($Uninstall -and $Gui) {
+    $ans = Show-Message "ถอนการติดตั้ง Thai Braille Studio ออกจากเครื่องนี้ไหม?`n`nจะเอาส่วนเสริม Word, ปลั๊กอิน Notepad++, โปรแกรม Thai Braille Studio และเมนูต่างๆ ออก ส่วนคำแก้และการตั้งค่าของคุณจะเก็บไว้ (ส่วนเสริม NVDA ถอนได้ที่ NVDA → เครื่องมือ → ร้านส่วนเสริม)" "YesNo" "Question"
+    if ($ans -ne "Yes") { return }
+    while ($true) {
+        $open = @(@("WINWORD", "notepad++", "ThaiBrailleStudio") | Where-Object { Get-Process $_ -ErrorAction SilentlyContinue })
+        if ($open.Count -eq 0) { break }
+        $names = ($open | ForEach-Object { @{ "WINWORD" = "Microsoft Word"; "notepad++" = "Notepad++"; "ThaiBrailleStudio" = "Thai Braille Studio" }[$_] }) -join ", "
+        if ((Show-Message "กรุณาปิด $names ก่อน แล้วกด Retry (ลองใหม่)" "RetryCancel" "Warning") -ne "Retry") { return }
+    }
+}
+
 foreach ($p in @("WINWORD", "notepad++")) {
     if (Get-Process $p -ErrorAction SilentlyContinue) { Write-Warning "$p กำลังเปิดอยู่ — ปิดโปรแกรมก่อน แล้วเปิดใหม่หลังติดตั้งเสร็จ" }
 }
@@ -141,13 +181,25 @@ foreach ($name in @("tbs", "ThaiBrailleStudio")) {
 if ($Uninstall) {
     Remove-WordRegistration
     if (Test-Path $AppKey) { Remove-ItemProperty $AppKey -Name StudioPath, CorePath -ErrorAction SilentlyContinue }   # settings stay
-    foreach ($l in @((Join-Path $ProgramsDir "$ShortcutName.lnk"), (Join-Path $ProgramsDir "$ReportName.lnk"), (Join-Path $SendToDir "$SendToName.lnk"))) { if (Test-Path $l) { Remove-Item $l -Force } }
+    foreach ($l in @((Join-Path $ProgramsDir "$ShortcutName.lnk"), (Join-Path $ProgramsDir "$ReportName.lnk"), (Join-Path $ProgramsDir "$UninstallName.lnk"), (Join-Path $SendToDir "$SendToName.lnk"))) { if (Test-Path $l) { Remove-Item $l -Force } }
+    if (Test-Path $UninstallKey) { Remove-Item $UninstallKey -Recurse -Force }
     if ($npp) {
         $pd = Join-Path $npp "plugins\ThaiBrailleStudio"
         if (Test-Path $pd) { try { Remove-Item $pd -Recurse -Force } catch { Write-Warning "ลบปลั๊กอิน Notepad++ ไม่ได้ ($pd) — ลองใหม่ด้วยสิทธิ์ผู้ดูแลระบบ" } }
     }
-    foreach ($d in @("word", "studio", "core")) { $p = Join-Path $Target $d; if (Test-Path $p) { Remove-Item $p -Recurse -Force } }
-    Write-Host "ถอนการติดตั้ง Thai Braille Studio แล้ว (คำแก้ของผู้ใช้ยังอยู่)"
+    $failed = @()
+    foreach ($d in @("word", "studio", "core", "docs")) {
+        $p = Join-Path $Target $d
+        if (Test-Path $p) { try { Remove-Item $p -Recurse -Force } catch { $failed += $p } }
+    }
+    foreach ($f in @("uninstall.ps1", "uninstall.cmd")) { $p = Join-Path $Target $f; if (Test-Path $p) { Remove-Item $p -Force -ErrorAction SilentlyContinue } }
+    # The install folder goes too when nothing of the user's is left in it (per user, it also holds corrections and logs).
+    if ((Test-Path $Target) -and -not (Get-ChildItem $Target -Force -ErrorAction SilentlyContinue)) { Remove-Item $Target -Force -ErrorAction SilentlyContinue }
+    if ($failed.Count -gt 0) {
+        Show-Message ("ถอนการติดตั้งแล้ว แต่ลบบางไฟล์ไม่ได้ เพราะยังมีโปรแกรมใช้อยู่:`n" + ($failed -join "`n") + "`n`nเริ่มเครื่องใหม่แล้วลบโฟลเดอร์นี้เองได้") "OK" "Warning" | Out-Null
+    } else {
+        Show-Message "ถอนการติดตั้ง Thai Braille Studio แล้ว`n`nคำแก้และการตั้งค่าของคุณยังเก็บไว้ ถ้าติดตั้งใหม่จะใช้ต่อได้ทันที" | Out-Null
+    }
     return
 }
 
@@ -201,6 +253,33 @@ if (-not $NoNotepadPlusPlus -and $npp) {
         Write-Warning "ติดตั้งปลั๊กอิน Notepad++ ต้องใช้สิทธิ์ผู้ดูแลระบบ: เรียก install.ps1 -AllUsers ในฐานะผู้ดูแลระบบ หรือคัดลอก npp\$arch\ThaiBrailleStudio.dll ไปที่ $pd"
     }
 }
+
+# ---- Uninstall menu: a copy of this script stays in the install folder; the Start menu and Windows "Apps" run it
+Copy-Item -LiteralPath $PSCommandPath -Destination $UninstallScript -Force
+$docs = Join-Path $Package "docs"
+if (Test-Path $docs) { New-Item -ItemType Directory -Force -Path (Join-Path $Target "docs") | Out-Null; Copy-Item (Join-Path $docs "*") (Join-Path $Target "docs") -Recurse -Force }
+$scope = if ($AllUsers) { " -AllUsers" } else { "" }
+$ps = Join-Path $env:WINDIR "System32\WindowsPowerShell\v1.0\powershell.exe"
+$uninstallArgs = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$UninstallScript`" -Uninstall -Gui$scope -Target `"$Target`""
+Set-Content -LiteralPath (Join-Path $Target "uninstall.cmd") -Encoding ASCII -Value "@echo off`r`n`"$ps`" $uninstallArgs"
+New-Item -Path $UninstallKey -Force | Out-Null
+$version = if (Test-Path $studioExe) { (Get-Item $studioExe).VersionInfo.ProductVersion } else { "" }
+$size = [int]((Get-ChildItem $Target -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1KB)
+$props = @{
+    DisplayName = "Thai Braille Studio"; DisplayVersion = ($version -replace '\+.*$', ''); Publisher = "Peera Pilarit"
+    InstallLocation = $Target; DisplayIcon = $studioExe
+    UninstallString = "`"$ps`" $uninstallArgs"
+    QuietUninstallString = "`"$ps`" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$UninstallScript`" -Uninstall$scope -Target `"$Target`""
+    URLInfoAbout = "https://github.com/9Peera/BrailleTranslation"; HelpLink = "https://github.com/9Peera/BrailleTranslation/blob/main/docs/report.md"
+    Comments = "แปล แก้ไข และพิมพ์อักษรเบรลล์ไทย"
+}
+foreach ($k in $props.Keys) { New-ItemProperty -Path $UninstallKey -Name $k -Value $props[$k] -PropertyType String -Force | Out-Null }
+foreach ($k in @("NoModify", "NoRepair")) { New-ItemProperty -Path $UninstallKey -Name $k -Value 1 -PropertyType DWord -Force | Out-Null }
+New-ItemProperty -Path $UninstallKey -Name EstimatedSize -Value $size -PropertyType DWord -Force | Out-Null
+if (-not $NoShortcuts) {
+    New-Shortcut (Join-Path $ProgramsDir "$UninstallName.lnk") $ps "ถอน Thai Braille Studio ออกจากเครื่อง (คำแก้และการตั้งค่ายังเก็บไว้)" $uninstallArgs
+}
+$done += "เมนูถอนการติดตั้ง (เมนูเริ่ม และ การตั้งค่า Windows → แอป)"
 
 Write-Host ("ติดตั้งแล้ว: " + ($done -join "; "))
 

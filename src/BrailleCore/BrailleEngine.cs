@@ -16,6 +16,11 @@ public sealed record TranslationResult(
     IReadOnlyList<ParagraphStyle> Styles,
     int[] OriginalMap)
 {
+    /// <summary>Layout guesses to check (joined lines, headings, lists), in original-text positions.</summary>
+    public IReadOnlyList<FormatReview> FormatReview { get; init; } = Array.Empty<FormatReview>();
+    /// <summary>What the automatic formatting changed.</summary>
+    public FormatStats FormatStats { get; init; } = new();
+
     /// <summary>Segments that need a human look (disputed segmentation, unknown words).</summary>
     public IEnumerable<Segment> ReviewItems => Segments.Where(s => s.Flags != ReviewFlag.None);
 
@@ -52,6 +57,19 @@ public sealed class BrailleEngine
 
     public TranslationResult Translate(string text, RuleSet? rules = null, IReadOnlyList<ParagraphStyle>? styles = null)
     {
+        // Automatic formatting first: the rest of the pipeline sees one paragraph per line.
+        int[]? fmtMap = null;
+        var fmtReview = new List<FormatReview>();
+        var fmtStats = new FormatStats();
+        IReadOnlyList<ParagraphStyle>? fmtStyles = null;
+        if (Profile.Format != FormatMode.Original)
+        {
+            var rulesUsed = Profile.Format == FormatMode.Auto ? FormatRules.All : Profile.FormatRules;
+            int width = Profile.CellsPerLine - Profile.MarginLeft - Profile.MarginRight;
+            var af = AutoFormatter.Apply(text, rulesUsed, styles, Profile.FormatOverrides, width, Profile.MarkdownHeadings);
+            text = af.Text; fmtMap = af.Map; fmtReview = af.Review; fmtStats = af.Stats; fmtStyles = af.Styles;
+            styles = null;
+        }
         var (unmarked, markMap, marks) = ExtractPrintPages(text);
         var (plain, stripMap0, markupStyles) = StripMarkup(unmarked, Profile.MarkdownHeadings);
         var stripMap = stripMap0.Select(i => i >= 0 && i < markMap.Length ? markMap[i] : i).ToArray();
@@ -60,18 +78,21 @@ public sealed class BrailleEngine
         var segments = _segmenter.Segment(norm.Text, norm.HintBreaks, forced);
         var tokens = new BrailleTranslator(TableList).Translate(segments, Profile.SpaceBetweenThaiWords);
         var finalStyles = styles ?? markupStyles;
+        if (fmtStyles != null)   // Markdown headings (# …) win; the automatic layout decides the rest
+            finalStyles = fmtStyles.Select((s, i) => i < markupStyles.Count && markupStyles[i] != ParagraphStyle.Body ? markupStyles[i] : s).ToList();
         // Marker positions: unmarked text → stripped text → normalized text.
         var printMarks = new List<PrintPageMark>();
-        foreach (var (pos, label) in marks)
+        foreach (var (pos, label, header) in marks)
         {
             int k = Array.FindIndex(stripMap0, i => i >= pos); if (k < 0) k = plain.Length;
             int n = Array.FindIndex(norm.SourceIndex, i => i >= k); if (n < 0) n = norm.Text.Length;
-            printMarks.Add(new PrintPageMark(n, label));
+            printMarks.Add(new PrintPageMark(n, label, header));
         }
         var doc = Layout(tokens, finalStyles, printMarks);
         var applied = segments.Where(s => s.RuleId is not null).Select(s => s.RuleId!.Value).ToList();
         var map = norm.SourceIndex.Select(i => i >= 0 && i < stripMap.Length ? stripMap[i] : i).ToArray();
-        return new TranslationResult(norm, segments, tokens, doc, applied, finalStyles, map);
+        if (fmtMap != null) map = map.Select(i => i >= 0 && i < fmtMap.Length ? fmtMap[i] : (fmtMap.Length > 0 && i >= fmtMap.Length ? fmtMap[^1] + 1 : i)).ToArray();
+        return new TranslationResult(norm, segments, tokens, doc, applied, finalStyles, map) { FormatReview = fmtReview, FormatStats = fmtStats };
     }
 
     /// <summary>Formats inside the margins, then places the result on the full page.</summary>
@@ -85,7 +106,7 @@ public sealed class BrailleEngine
         if (margins && cells < 8) throw new ArgumentException($"ระยะขอบซ้ายและขวารวมกันมากเกินไป: เหลือ {cells} ตัวอักษรต่อบรรทัด (ต้องมีอย่างน้อย 8)");
         if (margins && lines < 3) throw new ArgumentException($"ระยะขอบบนและล่างรวมกันมากเกินไป: เหลือ {lines} บรรทัดต่อหน้า (ต้องมีอย่างน้อย 3)");
         var inner = p with { CellsPerLine = cells, LinesPerPage = lines };
-        var d = new LineFormatter(inner).Format(tokens, styles, PageNumberCells, marks, PrintNumberCells);
+        var d = new LineFormatter(inner).Format(tokens, styles, PageNumberCells, marks, PrintNumberCells, HeaderLines);
         if (p.MarginLeft == 0 && p.MarginRight == 0 && p.MarginTop == 0 && p.MarginBottom == 0) return d;
         var full = new BrailleDocument { CellsPerLine = p.CellsPerLine, LinesPerPage = p.LinesPerPage, LongWordSplits = d.LongWordSplits, HardSplits = d.HardSplits };
         foreach (var page in d.Pages)
@@ -107,6 +128,27 @@ public sealed class BrailleEngine
         return full;
     }
 
+    private readonly Dictionary<(string, int), List<string>> _headers = new();
+
+    /// <summary>A running head in braille, broken into lines of at most <paramref name="width"/> cells at word breaks.</summary>
+    public List<string> HeaderLines(string text, int width)
+    {
+        if (string.IsNullOrWhiteSpace(text) || width < 4) return new List<string>();
+        if (!_headers.TryGetValue((text, width), out var lines))
+        {
+            var e = new BrailleEngine(Profile with
+            {
+                CellsPerLine = width, LinesPerPage = 1000, ParagraphIndent = 0, PageNumbers = PageNumberPosition.None,
+                PrintPages = PrintPagePosition.None, MarginTop = 0, MarginBottom = 0, MarginLeft = 0, MarginRight = 0,
+                Format = FormatMode.Original, RunningHead = null, ReviewMarks = false, MarkdownHeadings = false,
+            }, _segmenter);
+            var r = e.Translate(text.Replace("\n", " ").Trim(), null, new[] { ParagraphStyle.Block });
+            lines = r.Document.AllLines.Select(l => l.ToString().Trim(BrailleCells.Blank)).Where(l => l.Length > 0).ToList();
+            _headers[(text, width)] = lines;
+        }
+        return lines;
+    }
+
     private readonly Dictionary<string, string> _printNumbers = new();
 
     /// <summary>A print page number in braille (the label of a [[หน้า n]] marker, through the active table).</summary>
@@ -119,24 +161,26 @@ public sealed class BrailleEngine
 
     /// <summary>
     /// A print page reference marker: [[หน้า 12]] (also [[หน้าตาดี 12]], [[p 12]], [[page 12]]). The label is
-    /// what follows, up to 12 characters without spaces (12, 12a, xii, ๑๒).
+    /// what follows, up to 12 characters without spaces (12, 12a, xii, ๑๒). Also the running head marker
+    /// [[หัวกระดาษ ชื่อบท]] ([[header …]]); [[หัวกระดาษ]] alone removes the running head.
     /// </summary>
     public static readonly System.Text.RegularExpressions.Regex PrintPageMarker = new(
-        @"\[\[\s*(?:หน้าตาดี|หน้าอ้างอิงตาดี|หน้า|page|p)\s*([^\]\s]{1,12})\s*\]\]",
+        @"\[\[\s*(?:(?:หัวกระดาษ|header)(?<head>[^\]\n]{0,80})|(?:หน้าตาดี|หน้าอ้างอิงตาดี|หน้า|page|p)\s*([^\]\s]{1,12})\s*)\]\]",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>Removes print page markers. Returns the text, a map from each kept character to its original index,
     /// and each marker's position in the returned text with its label.</summary>
-    public static (string Text, int[] Map, List<(int Pos, string Label)> Marks) ExtractPrintPages(string text)
+    public static (string Text, int[] Map, List<(int Pos, string Label, bool Header)> Marks) ExtractPrintPages(string text)
     {
-        var marks = new List<(int, string)>();
+        var marks = new List<(int, string, bool)>();
         var sb = new System.Text.StringBuilder(text.Length);
         var map = new List<int>(text.Length);
         int last = 0;
         foreach (System.Text.RegularExpressions.Match m in PrintPageMarker.Matches(text))
         {
             for (int k = last; k < m.Index; k++) { sb.Append(text[k]); map.Add(k); }
-            marks.Add((sb.Length, m.Groups[1].Value));
+            if (m.Groups["head"].Success) marks.Add((sb.Length, m.Groups["head"].Value.Trim(), true));
+            else marks.Add((sb.Length, m.Groups[1].Value, false));
             last = m.Index + m.Length;
         }
         for (int k = last; k < text.Length; k++) { sb.Append(text[k]); map.Add(k); }

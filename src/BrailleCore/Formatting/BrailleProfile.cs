@@ -39,7 +39,11 @@ public sealed record PaperType(string Id, double W, double H, int Cells, int Lin
 }
 
 /// <summary>Paragraph style. Headings are centred with a blank line before them (convention to be confirmed).</summary>
-public enum ParagraphStyle { Body, Heading1, Heading2, Heading3 }
+/// <summary>
+/// Body: first line at cell 3 (indent), runovers at cell 1. Heading1: centred. Heading2: cell 5. Heading3: cell 1.
+/// Block: not a paragraph, every line at cell 1. ListN: first line at cell 1 + 2(N−1), runovers two cells further in.
+/// </summary>
+public enum ParagraphStyle { Body, Heading1, Heading2, Heading3, Block, List1, List2, List3 }
 
 /// <summary>Job profile: table + paper + layout choices (design doc sections 5–6). Defaults are provisional.</summary>
 public sealed record BrailleProfile
@@ -71,6 +75,17 @@ public sealed record BrailleProfile
     public int MarginBottom { get; init; }
     public int MarginLeft { get; init; }
     public int MarginRight { get; init; }
+
+    /// <summary>Automatic formatting before translation (see <see cref="AutoFormatter"/>).</summary>
+    public FormatMode Format { get; init; } = FormatMode.Auto;
+    /// <summary>The rules used in <see cref="FormatMode.Custom"/>.</summary>
+    public FormatRules FormatRules { get; init; } = FormatRules.All;
+    /// <summary>Corrections of the automatic layout for this document.</summary>
+    public IReadOnlyList<FormatOverride> FormatOverrides { get; init; } = Array.Empty<FormatOverride>();
+    /// <summary>Running head (หัวกระดาษ) on the top line of each page, centred; [[หัวกระดาษ …]] markers change it.</summary>
+    public string? RunningHead { get; init; }
+    /// <summary>Show the running head on the first page too (usually left off the title page).</summary>
+    public bool RunningHeadFirstPage { get; init; }
 
     /// <summary>Treat lines starting with # / ## / ### as headings (Markdown, Notepad++).</summary>
     public bool MarkdownHeadings { get; init; }

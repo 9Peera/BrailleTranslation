@@ -43,6 +43,8 @@ static class Cli
                         [--page-numbers none|bottom|top|topleft] [--markdown]   (ไฟล์ .md เปิด --markdown ให้อัตโนมัติ)
                         [--print-pages corner|line|both|none]   หน้าอ้างอิงตาดีจากเครื่องหมาย [[หน้า 12]] ในข้อความ
                         [--margin-top n] [--margin-bottom n] [--margin-left n] [--margin-right n]   ระยะขอบ (บรรทัด/ตัวอักษร)
+                        [--layout auto|original]   จัดรูปแบบอัตโนมัติ (ค่าเริ่มต้น) หรือตามต้นฉบับ
+                        [--running-head "ข้อความ"] [--running-head-first-page]   หัวกระดาษ
           tbs rules add --word คำ (--dots 1245-136 | --cells ⠛⠥ | --text "ถูก|วาง")
                         [--table th-g2.ctb|*] [--scope user|organization|document] [--note ...] [--db path]
           tbs rules list|export <file>|import <file>|disable <id>|history <id>|check [--db path] [--table ...]
@@ -230,6 +232,12 @@ static class Cli
                 "both" => PrintPagePosition.Both,
                 var x => throw new ArgumentException($"--print-pages {x}: use none, line, corner or both"),
             },
+            Format = (o.Get("--layout") ?? "auto").ToLowerInvariant() switch
+            {
+                "auto" => FormatMode.Auto, "original" => FormatMode.Original,
+                var x => throw new ArgumentException($"--layout {x}: use auto or original"),
+            },
+            RunningHead = o.Get("--running-head"), RunningHeadFirstPage = o.Has("--running-head-first-page"),
             MarginTop = o.Int("--margin-top", 0), MarginBottom = o.Int("--margin-bottom", 0),
             MarginLeft = o.Int("--margin-left", 0), MarginRight = o.Int("--margin-right", 0),
         };
@@ -442,7 +450,7 @@ sealed class Opts
 {
     private readonly Dictionary<string, string?> _named = new();
     public List<string> Positional { get; } = new();
-    private static readonly HashSet<string> Flags = new() { "--space-words", "--review-marks", "--markdown", "--stdio", "--force-ocr", "--offline", "--ocr", "--clear" };
+    private static readonly HashSet<string> Flags = new() { "--space-words", "--review-marks", "--markdown", "--stdio", "--force-ocr", "--offline", "--ocr", "--clear", "--running-head-first-page" };
 
     public static Opts Parse(string[] a)
     {

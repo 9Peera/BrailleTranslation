@@ -208,6 +208,17 @@ public sealed class CoreService : IDisposable
         return new JsonObject { ["text"] = text };
     }
 
+    private static FormatRules ParseRules(JsonObject? o)
+    {
+        if (o is null) return FormatRules.All;
+        bool B(string k) => o[k]?.GetValue<bool>() ?? true;
+        return new FormatRules
+        {
+            CollapseSpaces = B("collapseSpaces"), TidyPunctuation = B("tidyPunctuation"), JoinLines = B("joinLines"),
+            DetectHeadings = B("detectHeadings"), DetectLists = B("detectLists"), FlushLeftShortLines = B("flushLeftShortLines"),
+        };
+    }
+
     /// <summary>
     /// report.build {description, contact?, app?, settings?{}, text?, braille?, profile?} → {subject, body, file,
     /// mailto, gmail, github, to}. Braille is translated from text with the profile when not given.
@@ -308,7 +319,8 @@ public sealed class CoreService : IDisposable
                     });
                 }
                 lines.Add(new JsonObject { ["cells"] = rendered[li++], ["spans"] = spans, ["pageNumber"] = line.IsPageNumber ? true : null,
-                    ["printPageChange"] = line.IsPrintPage ? true : null, ["printPage"] = line.PrintPage });
+                    ["printPageChange"] = line.IsPrintPage ? true : null, ["printPage"] = line.PrintPage,
+                    ["header"] = line.IsHeader ? true : null, ["paragraph"] = line.Paragraph });
             }
             pages.Add(new JsonObject { ["number"] = page.Number, ["lines"] = lines });
         }
@@ -318,13 +330,26 @@ public sealed class CoreService : IDisposable
         return new JsonObject
         {
             ["pages"] = pages,
-            ["review"] = new JsonArray(r.ReviewItems.Select(s => (JsonNode)SegmentJson(s, r)).ToArray()),
+            // Words to check, then the layout guesses (joined lines, headings, lists) in text order
+            ["review"] = new JsonArray(r.ReviewItems.Select(s => (JsonNode)SegmentJson(s, r))
+                .Concat(r.FormatReview.Select(f => (JsonNode)new JsonObject
+                {
+                    ["start"] = f.Start, ["length"] = f.Length, ["text"] = f.Text, ["kind"] = "format",
+                    ["flags"] = new JsonArray((JsonNode)f.Flag),
+                }))
+                .OrderBy(n => n!["start"]!.GetValue<int>()).ToArray()),
             ["appliedRuleIds"] = new JsonArray(r.AppliedRuleIds.Select(x => (JsonNode)x).ToArray()),
             ["stats"] = new JsonObject
             {
                 ["pages"] = r.Document.Pages.Count, ["lines"] = r.Document.AllLines.Count(),
                 ["longWordSplits"] = r.Document.LongWordSplits, ["hardSplits"] = r.Document.HardSplits,
                 ["normalized"] = new JsonArray(r.Normalized.Changes.Select(c => (JsonNode)c).ToArray()),
+                ["format"] = new JsonObject
+                {
+                    ["spacesCollapsed"] = r.FormatStats.SpacesCollapsed, ["linesJoined"] = r.FormatStats.LinesJoined,
+                    ["blankLinesRemoved"] = r.FormatStats.BlankLinesRemoved, ["headings"] = r.FormatStats.Headings,
+                    ["listItems"] = r.FormatStats.ListItems, ["blocks"] = r.FormatStats.Blocks, ["overrides"] = r.FormatStats.Overrides,
+                },
             },
             ["unicode"] = Want("unicode") ? BrailleWriters.ToUnicodeText(r.Document, engine.Profile.ReviewMarks) : null,
             ["brf"] = Want("brf") ? BrailleWriters.ToBrf(r.Document) : null,
@@ -430,6 +455,13 @@ public sealed class CoreService : IDisposable
                 MarginBottom = pr["marginBottom"]?.GetValue<int>() ?? 0,
                 MarginLeft = pr["marginLeft"]?.GetValue<int>() ?? 0,
                 MarginRight = pr["marginRight"]?.GetValue<int>() ?? 0,
+                Format = Enum.Parse<FormatMode>(pr["format"]?.GetValue<string>() ?? "Auto", true),
+                FormatRules = ParseRules(pr["formatRules"] as JsonObject),
+                FormatOverrides = (pr["formatOverrides"] as JsonArray)?.OfType<JsonObject>()
+                    .Select(o => new FormatOverride(o["key"]?.GetValue<string>() ?? "", o["kind"]?.GetValue<string>() ?? "body"))
+                    .Where(o => o.Key.Length > 0).ToList() ?? (IReadOnlyList<FormatOverride>)Array.Empty<FormatOverride>(),
+                RunningHead = pr["runningHead"]?.GetValue<string>(),
+                RunningHeadFirstPage = pr["runningHeadFirstPage"]?.GetValue<bool>() ?? false,
             };
             if (pr["paper"]?.GetValue<string>() is string paper)
             {

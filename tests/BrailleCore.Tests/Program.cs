@@ -242,6 +242,101 @@ t.Test("margins: top lines, left cells, right and bottom kept free; page size un
     T.Throws(() => new BrailleEngine(new BrailleProfile { CellsPerLine = 20, MarginLeft = 8, MarginRight = 8 }, seg).Translate("ก"));
 });
 
+t.Test("auto format: spaces, joined lines, paragraphs at cell 3, short lines and lists at cell 1, headings kept with text", () =>
+{
+    var B = BrailleCells.Blank;
+    BrailleEngine E(FormatMode m, int lines = 40, string? head = null, IReadOnlyList<FormatOverride>? ov = null) => new(new BrailleProfile
+    {
+        CellsPerLine = 30, LinesPerPage = lines, Format = m, RunningHead = head, PageNumbers = PageNumberPosition.TopLeft,
+        FormatOverrides = ov ?? Array.Empty<FormatOverride>(),
+    }, seg);
+    // spaces: runs collapse, none before , or after (
+    var sp = E(FormatMode.Auto).Translate("แมว    กิน   ปลา ( ทู ) ,และ");
+    T.True(!sp.Document.AllLines.Any(l => l.ToString().TrimStart(B).Contains(new string(B, 2))), "one blank between words");
+    T.True(sp.FormatStats.SpacesCollapsed >= 3, "counted");
+    var orig = E(FormatMode.Original).Translate("แมว    กิน");
+    T.True(orig.Document.AllLines.Any(l => l.ToString().Contains(new string(B, 3))), "original mode keeps spaces");
+
+    // wrapped text joins into paragraphs; blank lines go; nothing between paragraphs
+    var wrappedText = string.Join("\n", new[]
+    {
+        "นักเรียนตาบอดในโรงเรียนสอนคนตาบอดเรียนอักษรเบรลล์ตั้งแต่ชั้นอนุบาล",
+        "ครูใช้แผ่นฝึกและเครื่องพิมพ์อักษรเบรลล์ช่วยให้นักเรียนอ่านได้เร็วขึ้น",
+        "จนสามารถอ่านหนังสือเรียนได้เองในชั้นประถมศึกษาปีที่หนึ่ง",
+        "", "", "",
+        "ห้องสมุดของโรงเรียนมีหนังสืออักษรเบรลล์หลายร้อยเล่มให้นักเรียนยืมอ่าน",
+        "ทั้งนิทาน หนังสือความรู้ และหนังสือเรียนครบทุกวิชาทุกระดับชั้นเรียน",
+        "นักเรียนยืมได้ครั้งละสามเล่ม",
+    });
+    var wr = E(FormatMode.Auto).Translate(wrappedText);
+    T.Eq(4, wr.FormatStats.LinesJoined);
+    var body = wr.Document.AllLines.Where(l => l.Spans.Count > 0).ToList();
+    var starts = body.Where(l => l.ToString().StartsWith(new string(B, 2)) && !l.ToString().StartsWith(new string(B, 3))).ToList();
+    T.Eq(2, starts.Count);
+    T.True(body.Count(l => !l.ToString().StartsWith(B.ToString())) == body.Count - 2, "runovers at cell 1");
+    T.True(!wr.Document.AllLines.Any(l => l.Spans.Count == 0 && !l.IsPageNumber && l.Length == 0 && wr.Document.AllLines.ToList().IndexOf(l) > 1), "no blank lines between paragraphs");
+    T.True(wr.FormatReview.Any(f => f.Flag == "FormatJoined"), "joins listed for review");
+    // one paragraph per line (lines of all lengths) is never joined
+    var one = E(FormatMode.Auto).Translate("สั้น\nย่อหน้าที่ยาวมากกกกกกกกกกกกกกกกกกกกกกกกกกกกกกกกกกกกกกกก\nอีกบรรทัด\nบรรทัดที่สี่ยาวกว่าเดิมเล็กน้อยนะครับ");
+    T.Eq(0, one.FormatStats.LinesJoined);
+
+    // lists: first line at cell 1, runovers at cell 3, nested items two cells in
+    var li = E(FormatMode.Auto).Translate("รายการ:\n1. อ่านหนังสือได้ด้วยตนเองโดยไม่ต้องพึ่งผู้อื่นทุกครั้งเลย\n2. เขียนได้\n  - จดเลขโทรศัพท์");
+    var liLines = li.Document.AllLines.Where(l => l.Spans.Count > 0).Select(l => l.ToString()).ToList();
+    T.True(!liLines[0].StartsWith(B.ToString()), "short line at cell 1: " + liLines[0]);
+    T.True(!liLines[1].StartsWith(B.ToString()) && liLines[2].StartsWith(new string(B, 2)) && !liLines[2].StartsWith(new string(B, 3)), "list 1-3");
+    T.True(liLines[^1].StartsWith(new string(B, 2)) && !liLines[^1].StartsWith(new string(B, 3)), "nested item at cell 3");
+    T.Eq(3, li.FormatStats.ListItems);
+
+    // headings: บทที่ centred, numbered section at cell 5, never alone at the foot of a page
+    var hd = E(FormatMode.Auto, lines: 6).Translate("บทที่ 1 เริ่มต้น\n\nย่อหน้าแรกของบทที่ยาวพอสมควรจนต้องขึ้นบรรทัดใหม่ในอักษรเบรลล์\nย่อหน้าสองสั้น\n\n1.1 หัวข้อย่อย\n\nเนื้อหาของหัวข้อย่อย");
+    var h2 = hd.Document.AllLines.First(l => l.Spans.Count > 0 && hd.Styles[l.Paragraph] == ParagraphStyle.Heading2);
+    T.True(h2.ToString().StartsWith(new string(B, 4)) && !h2.ToString().StartsWith(new string(B, 5)), "heading 2 at cell 5");
+    foreach (var pg in hd.Document.Pages.Take(hd.Document.Pages.Count - 1))
+    {
+        var last = pg.Lines.LastOrDefault(l => l.Spans.Count > 0);
+        T.True(last == null || !(hd.Styles[last.Paragraph] is ParagraphStyle.Heading1 or ParagraphStyle.Heading2), "heading not last on a page");
+    }
+    T.True(hd.FormatReview.Count(f => f.Flag == "FormatHeading") == 2, "guessed headings listed");
+
+    // corrections: a guessed heading made a plain paragraph; a line joined back
+    var ov = E(FormatMode.Auto, ov: new[] { new FormatOverride(AutoFormatter.KeyOf("บทที่ 1 เริ่มต้น"), "body") }).Translate("บทที่ 1 เริ่มต้น\n\nเนื้อหา");
+    T.Eq(ParagraphStyle.Body, ov.Styles[0]);
+    var jn = E(FormatMode.Auto, ov: new[] { new FormatOverride("บรรทัดสอง", "join") }).Translate("บรรทัดหนึ่ง\nบรรทัดสอง");
+    T.Eq(1, jn.FormatStats.LinesJoined);
+
+    // routing still points at the original text
+    var src = "แมว    กิน\n\n\nปลา";
+    var rt = E(FormatMode.Auto).Translate(src);
+    foreach (var l in rt.Document.AllLines) foreach (var spn in l.Spans.Where(x => x.SourceLength > 0))
+        T.True(" \n".IndexOf(src[rt.OriginalIndex(spn.SourceStart)]) < 0, "span on text");
+});
+
+t.Test("running head: centred between the page numbers, wraps on the same centre, off on page 1, marker changes it", () =>
+{
+    var e = new BrailleEngine(new BrailleProfile { CellsPerLine = 30, LinesPerPage = 6, PageNumbers = PageNumberPosition.TopLeft, RunningHead = "เรื่องเล่า" }, seg);
+    var text = string.Join("\n", Enumerable.Range(1, 12).Select(i => "ย่อหน้าที่ " + i + " มีข้อความพอสมควร"));
+    var r = e.Translate(text);
+    T.True(!r.Document.Pages[0].Lines[0].IsHeader, "no running head on page 1");
+    var top = r.Document.Pages[1].Lines[0];
+    T.True(top.IsHeader && top.ToString().StartsWith(e.PageNumberCells(2)), "running head with the page number");
+    var cells = top.ToString();
+    var head = e.HeaderLines("เรื่องเล่า", 30)[0];
+    int at = cells.IndexOf(head);
+    T.True(at > 0 && Math.Abs(at + head.Length / 2.0 - 15) <= 1, "centred: " + cells);
+
+    var longHead = "คู่มือการใช้งานโปรแกรมแปลอักษรเบรลล์ภาษาไทยฉบับสมบูรณ์สำหรับครู";
+    var r2 = new BrailleEngine(new BrailleProfile { CellsPerLine = 30, LinesPerPage = 8, PageNumbers = PageNumberPosition.TopLeft, RunningHead = longHead, RunningHeadFirstPage = true }, seg).Translate(text);
+    var heads = r2.Document.Pages[0].Lines.TakeWhile(l => l.IsHeader).ToList();
+    T.True(heads.Count >= 2, "long head wraps");
+    var centres = heads.Select(l => { var c = l.ToString(); int a = c.Length - c.TrimStart(BrailleCells.Blank).Length; if (l == heads[0]) { var t2 = c[2..].TrimStart(BrailleCells.Blank); a = c.Length - t2.Length; c = t2; } else c = c.Trim(BrailleCells.Blank); return a + c.TrimEnd(BrailleCells.Blank).Length / 2.0; }).ToList();
+    T.True(centres.All(x => Math.Abs(x - centres[0]) <= 1.5), "same centre: " + string.Join(",", centres));
+    T.True(heads.Skip(1).All(l => l.ToString().Trim(BrailleCells.Blank).Length <= 30 - 2 * (e.PageNumberCells(1).Length + 2)), "same width as the first line");
+
+    var r3 = e.Translate("ก\n[[หัวกระดาษ บทที่สอง]]\n" + text);
+    T.True(r3.Document.Pages.Skip(1).Any(p => p.Lines[0].ToString().Contains(e.HeaderLines("บทที่สอง", 30)[0])), "marker changes the running head");
+});
+
 // ---------- corrections ----------
 string NewDb() => Path.Combine(Path.GetTempPath(), $"tbs-test-{Guid.NewGuid():N}.db");
 t.Test("braille correction applies to whole word only (ตาก ≠ ตากลม)", () =>

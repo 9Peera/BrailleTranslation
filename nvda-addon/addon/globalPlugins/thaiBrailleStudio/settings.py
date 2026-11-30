@@ -82,6 +82,18 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 			# Translators: print page reference option.
 			_("both")])
 		self.paper.Bind(wx.EVT_CHOICE, self.on_paper)
+		# Translators: label of the formatting choice.
+		self.format = h.addLabeledControl(_("&Formatting"), wx.Choice, choices=[
+			# Translators: formatting option (the default).
+			_("automatic: one space between words, joined lines, paragraphs at cell 3, lists, headings"),
+			# Translators: formatting option.
+			_("as typed")])
+		self.format.SetSelection(logic.FORMAT_MODES.index(c["format"]) if c["format"] in logic.FORMAT_MODES else 0)
+		# Translators: label of the running head (centred on the top line of each page).
+		self.runningHead = h.addLabeledControl(_("Running &head"), wx.TextCtrl, value=c["runningHead"])
+		# Translators: checkbox.
+		self.runningHeadFirstPage = h.addItem(wx.CheckBox(self, label=_("Running head on the first page too")))
+		self.runningHeadFirstPage.SetValue(c["runningHeadFirstPage"])
 		self.printPages.SetSelection(logic.PRINT_PAGES.index(c["printPages"]) if c["printPages"] in logic.PRINT_PAGES else 2)
 
 		# Translators: checkbox.
@@ -170,6 +182,9 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 		c["lines"] = self.lines.GetValue()
 		c["pageNumbers"] = PAGE_NUMBERS[self.pageNumbers.GetSelection()]
 		c["printPages"] = logic.PRINT_PAGES[self.printPages.GetSelection()]
+		c["format"] = logic.FORMAT_MODES[self.format.GetSelection()]
+		c["runningHead"] = self.runningHead.GetValue().strip()
+		c["runningHeadFirstPage"] = self.runningHeadFirstPage.GetValue()
 		c["marginTop"] = self.marginTop.GetValue()
 		c["marginBottom"] = self.marginBottom.GetValue()
 		c["marginLeft"] = self.marginLeft.GetValue()

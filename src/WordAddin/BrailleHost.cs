@@ -105,12 +105,46 @@ namespace ThaiBraille.WordAddin
             try
             {
                 List<Dictionary<string, object>> rules = LoadDocRules(snap);
+                // Layout corrections are kept with the document corrections but go to the formatter, not the rules.
+                var layout = rules.Where(IsLayout).ToList();
+                rules.RemoveAll(IsLayout);
                 rules.AddRange(_onceRules);
                 var profile = _settings.ToProfile();
                 profile.Markdown = snap.Markdown;
+                profile.FormatOverrides = layout.Select(r => new KeyValuePair<string, string>((string)r["Source"], (string)r["Layout"])).ToList();
+                if (string.IsNullOrWhiteSpace(profile.RunningHead) && _settings.RunningHeadFromTitle)
+                {
+                    var title = DocumentTitle(snap);
+                    if (!string.IsNullOrWhiteSpace(title)) profile.RunningHead = title.Trim();
+                }
                 return WithService(c => c.Translate(snap.Text, profile, rules, new[] { "brf", "pef", "unicode" }, snap.Title));
             }
             finally { Cursor.Current = old; Status(""); }
+        }
+
+        private static bool IsLayout(Dictionary<string, object> r) { object k; return r.TryGetValue("Kind", out k) && (k as string) == "Layout"; }
+
+        /// <summary>The document's own title (Word: File → Info → Title), for the running head.</summary>
+        public virtual string DocumentTitle(SourceSnapshot snap) { return null; }
+
+        /// <summary>Layout corrections of this document: paragraph key → kind.</summary>
+        public List<KeyValuePair<string, string>> LayoutCorrections(SourceSnapshot snap)
+        {
+            return LoadDocRules(snap).Where(IsLayout).Select(r => new KeyValuePair<string, string>((string)r["Source"], (string)r["Layout"])).ToList();
+        }
+
+        /// <summary>
+        /// Corrects the automatic layout for the paragraph starting with <paramref name="key"/> (kept with the document):
+        /// body, block, heading1-3, list, break, join; "auto" removes the correction.
+        /// </summary>
+        public void SetLayout(SourceSnapshot snap, string key, string kind)
+        {
+            key = (key ?? "").Trim();
+            if (key.Length == 0) return;
+            var list = LoadDocRules(snap);
+            list.RemoveAll(r => IsLayout(r) && (string)r["Source"] == key);
+            if (kind != "auto") list.Add(new Dictionary<string, object> { { "Kind", "Layout" }, { "Source", key }, { "Layout", kind } });
+            SaveDocRules(snap, list);
         }
 
         /// <summary>Shows the correction dialog and stores the rule. Returns true when a rule was saved.</summary>
