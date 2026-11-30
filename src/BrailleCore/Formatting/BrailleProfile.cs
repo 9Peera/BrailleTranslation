@@ -99,6 +99,11 @@ public sealed record BrailleProfile
 
     public string Name { get; init; } = "default";
 
+    /// <summary>Tables: columns when they fit (Auto), always columns, or listed rows.</summary>
+    public TableStyle Tables { get; init; } = TableStyle.Auto;
+    /// <summary>Where footnotes go: after the paragraph with the reference, at the end of the chapter, at the end, or inline.</summary>
+    public NotePlacement Notes { get; init; } = NotePlacement.Paragraph;
+
     /// <summary>Book production: cover page, contents, volumes (หนังสือ). Off by default.</summary>
     public BookOptions Book { get; init; } = new();
 
@@ -158,4 +163,17 @@ public sealed record BookOptions
     public string? Note { get; init; }
 
     public bool Enabled => Cover || Contents || VolumePages > 0 || !string.IsNullOrWhiteSpace(Note);
+}
+
+/// <summary>Where footnotes (เชิงอรรถ) are placed in braille.</summary>
+public enum NotePlacement
+{
+    /// <summary>After the paragraph that refers to them (default).</summary>
+    Paragraph,
+    /// <summary>At the end of the chapter (before the next main heading).</summary>
+    Chapter,
+    /// <summary>All together at the end, under the heading "เชิงอรรถ".</summary>
+    End,
+    /// <summary>In the text, in parentheses, where the reference is.</summary>
+    Inline,
 }

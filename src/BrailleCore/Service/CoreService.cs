@@ -460,7 +460,15 @@ public sealed class CoreService : IDisposable
         var engine = Engine(p["profile"] as JsonObject);
         IReadOnlyList<ParagraphStyle>? styles = p["styles"] is JsonArray sa
             ? sa.Select(x => Enum.Parse<ParagraphStyle>(x!.GetValue<string>(), true)).ToList() : null;
-        var r = engine.Translate(text, Rules(p, engine.Profile.Table), styles);
+        // Word tables: {start, length, header, rows: [[[start, length], …], …]}; footnotes: {at, text}
+        var tables = (p["tables"] as JsonArray)?.OfType<JsonObject>().Select(t => new TableRegion(
+            t["start"]!.GetValue<int>(), t["length"]!.GetValue<int>(),
+            (t["rows"] as JsonArray ?? new JsonArray()).OfType<JsonArray>().Select(row => (IReadOnlyList<TableCellSpan>)row.OfType<JsonArray>()
+                .Select(c => new TableCellSpan(c[0]!.GetValue<int>(), c[1]!.GetValue<int>())).ToList()).ToList(),
+            t["header"]?.GetValue<bool>() ?? true)).ToList();
+        var notes = (p["notes"] as JsonArray)?.OfType<JsonObject>()
+            .Select(n => (n["at"]!.GetValue<int>(), n["text"]?.GetValue<string>() ?? "")).ToList();
+        var r = engine.Translate(text, Rules(p, engine.Profile.Table), styles, tables, notes);
         if (Bool(p, "recordUses", true)) _userRules?.RecordUses(r.AppliedRuleIds.Where(id => id > 0));
 
         var checks = Proofing.Check(r, engine.Profile);
@@ -649,6 +657,8 @@ public sealed class CoreService : IDisposable
                 RunningHead = pr["runningHead"]?.GetValue<string>(),
                 RunningHeadFirstPage = pr["runningHeadFirstPage"]?.GetValue<bool>() ?? false,
                 Book = pr["book"] is JsonObject bk ? ParseBook(bk) : p.Book,
+                Tables = pr["tables"]?.GetValue<string>() is string ts ? Enum.Parse<TableStyle>(ts, true) : p.Tables,
+                Notes = pr["notes"]?.GetValue<string>() is string ns ? Enum.Parse<NotePlacement>(ns, true) : p.Notes,
             };
             if (pr["paper"]?.GetValue<string>() is string paper)
             {

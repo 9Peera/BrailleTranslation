@@ -82,6 +82,12 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 		self.vAlign.SetSelection(next((i for i, a in enumerate(logic.V_ALIGNS) if a[0] == c["vAlign"]), 0))
 		# Translators: margin label (lines).
 		self.marginTop = h.addLabeledControl(_("Top margin (lines)"), nvdaControls.SelectOnFocusSpinCtrl, min=0, max=40, initial=c["marginTop"])
+		# Translators: label of the table layout choice.
+		self.tables = h.addLabeledControl(_("Tables layout (&I)"), wx.Choice, choices=[x[k] for x in logic.TABLE_STYLES])
+		self.tables.SetSelection(next((i for i, x in enumerate(logic.TABLE_STYLES) if x[0] == c["tables"]), 0))
+		# Translators: label of the footnote placement choice.
+		self.notes = h.addLabeledControl(_("Footnotes placement (&J)"), wx.Choice, choices=[x[k] for x in logic.NOTE_PLACEMENTS])
+		self.notes.SetSelection(next((i for i, x in enumerate(logic.NOTE_PLACEMENTS) if x[0] == c["notes"]), 0))
 		# Translators: label of the read-only line that shows the page layout (text size and the four margins).
 		self.fitInfo = h.addLabeledControl(_("Page layout"), wx.TextCtrl, style=wx.TE_READONLY)
 		for ctl in (self.hAlign, self.vAlign):
@@ -263,6 +269,8 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 		c["runningHeadFirstPage"] = self.runningHeadFirstPage.GetValue()
 		f = self._fit()
 		c["hAlign"] = logic.H_ALIGNS[self.hAlign.GetSelection()][0]
+		c["tables"] = logic.TABLE_STYLES[self.tables.GetSelection()][0]
+		c["notes"] = logic.NOTE_PLACEMENTS[self.notes.GetSelection()][0]
 		c["vAlign"] = logic.V_ALIGNS[self.vAlign.GetSelection()][0]
 		c["marginTop"] = self.marginTop.GetValue()
 		c["marginLeft"] = self.marginLeft.GetValue()

@@ -60,7 +60,7 @@ public static class Proofing
         }
 
         // pictures that do not fit on one page
-        foreach (var g in doc.AllLines.Where(l => l.IsGraphic).GroupBy(l => l.GraphicGroup))
+        foreach (var g in doc.AllLines.Where(l => l.IsGraphic && !l.IsTable).GroupBy(l => l.GraphicGroup))
         {
             var pages = g.Select(PageOf).Distinct().ToList();
             if (pages.Count > 1)

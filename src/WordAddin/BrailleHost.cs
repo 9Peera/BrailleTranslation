@@ -22,6 +22,8 @@ namespace ThaiBraille.WordAddin
         public bool WholeDocument;
         public bool Markdown;            // imported documents: "# " headings are centred
         public List<string> Styles;      // Word: paragraph style per line (heading/list/quote), or null
+        public List<Dictionary<string, object>> Tables;   // Word tables (cell offsets in Text)
+        public List<Dictionary<string, object>> Notes;    // Word footnotes and endnotes {at, text}
     }
 
     public sealed class Win32Window : IWin32Window
@@ -124,7 +126,7 @@ namespace ThaiBraille.WordAddin
                     if (string.IsNullOrWhiteSpace(book.Title)) book.Title = DocumentTitle(snap) ?? "";
                     profile.Book = book.ToJson();
                 }
-                return WithService(c => c.Translate(snap.Text, profile, rules, new[] { "brf", "pef", "unicode" }, snap.Title, snap.Styles));
+                return WithService(c => c.Translate(snap.Text, profile, rules, new[] { "brf", "pef", "unicode" }, snap.Title, snap.Styles, snap.Tables, snap.Notes));
             }
             finally { Cursor.Current = old; Status(""); }
         }
