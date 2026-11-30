@@ -98,8 +98,18 @@ public static class BrailleReader
     }
 
     /// <summary>Back-translates a BRF / PEF / Unicode braille file into text with Markdown headings.</summary>
-    public static string BackTranslateFile(string path, BackTranslator bt)
+    public static string BackTranslateFile(string path, BackTranslator bt) => ReadBack(path, bt).Text;
+
+    /// <summary>A braille file read back: the text, words to check (Thai or English?), and how many lines came from
+    /// the print text kept with the file.</summary>
+    public sealed record BackFile(string Text, IReadOnlyList<BackTranslator.Review> Reviews, int FromSource, int Lines);
+
+    /// <param name="rules">Remembered readings (cells → text), see <see cref="BackTranslator.DecodeDetailed"/>.</param>
+    public static BackFile ReadBack(string path, BackTranslator bt, IReadOnlyDictionary<string, string>? rules = null)
     {
+        var source = SourceMap.For(path);
+        int taken = 0, total = 0;
+        var reviews = new List<BackTranslator.Review>();
         var sb = new StringBuilder();
         foreach (var p in Paragraphs(ReadPages(path)))
         {
@@ -108,7 +118,10 @@ public static class BrailleReader
             var text = new StringBuilder();
             foreach (var line in p.Lines)
             {
-                var t = bt.Decode(line);
+                total++;
+                string t;
+                if (source is not null && source.TryTake(line, out var kept)) { t = kept; taken++; }
+                else { var d = bt.DecodeDetailed(line, rules); t = d.Text; reviews.AddRange(d.Reviews); }
                 if (t.Length == 0) continue;
                 if (text.Length > 0 && !(IsThai(text[text.Length - 1]) && IsThai(t[0]))) text.Append(' ');
                 text.Append(t);
@@ -118,7 +131,7 @@ public static class BrailleReader
             if (p.Heading) sb.Append("# ");
             sb.Append(text).Append('\n');
         }
-        return sb.ToString().TrimEnd('\n');
+        return new BackFile(sb.ToString().TrimEnd('\n'), reviews, taken, total);
     }
 
     private static bool IsThai(char c) => c >= '\u0E01' && c <= '\u0E5B';

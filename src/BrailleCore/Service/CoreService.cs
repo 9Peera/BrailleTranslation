@@ -103,6 +103,7 @@ public sealed class CoreService : IDisposable
                 "graphic.page" => GraphicPage(p),
                 "translate" => Translate(p),
                 "rules.add" => RulesAdd(p),
+                "rules.addBack" => RulesAddBack(p),
                 "rules.list" => RulesList(p),
                 "rules.disable" => RulesSetStatus(p, RuleStatus.Disabled),
                 "rules.approve" => RulesSetStatus(p, RuleStatus.Active),
@@ -196,6 +197,18 @@ public sealed class CoreService : IDisposable
         return new JsonObject { ["updated"] = A(r.Updated), ["current"] = A(r.Current), ["notices"] = A(r.Notices), ["errors"] = A(r.Errors), ["manifest"] = r.ManifestSource };
     }
 
+    /// <summary>rules.addBack {cells, text, table}: remember how a word in braille is read back (Thai ↔ English).</summary>
+    private JsonNode RulesAddBack(JsonObject p)
+    {
+        var table = p["table"]?.GetValue<string>() ?? "th-g1.utb";
+        var rule = Store().Add(new CorrectionRule
+        {
+            Kind = RuleKind.Back, Source = Str(p, "cells").Trim('\u2800', ' '), Result = Str(p, "text").Trim(), Table = table,
+            TableVersion = Louis.Version, Note = "reading back",
+        });
+        return new JsonObject { ["id"] = rule.Id };
+    }
+
     private static bool KnownTable(string t) => ThaiBraille.Core.Translation.TableCatalog.Find(t) is not null;
 
     /// <summary>backtranslate {cells | path, table?} → {text} (Markdown headings when reading a file).</summary>
@@ -205,10 +218,30 @@ public sealed class CoreService : IDisposable
         if (!KnownTable(table)) throw new ArgumentException($"Unknown table '{table}' (see the tables method)");
         var bt = ThaiBraille.Core.Translation.BackTranslator.For(ThaiBraille.Core.Translation.TableCatalog.Loadable(table), ThaiSegmenter.LoadDefault());
         var path = p["path"]?.GetValue<string>();
-        string text = path != null
-            ? (File.Exists(path) ? ThaiBraille.Core.Output.BrailleReader.BackTranslateFile(path, bt) : throw new ArgumentException("ไม่พบไฟล์: " + path))
-            : bt.Decode(Str(p, "cells"));
-        return new JsonObject { ["text"] = text };
+        // remembered readings: reading-back rules of this table (user store)
+        var rules = (_userRules?.All() ?? new List<CorrectionRule>()).Where(r => r.Kind == RuleKind.Back && r.AppliesTo(table))
+            .GroupBy(r => r.Source).ToDictionary(g => g.Key, g => g.Last().Result);
+        ThaiBraille.Core.Output.BrailleReader.BackFile res;
+        if (path != null)
+        {
+            if (!File.Exists(path)) throw new ArgumentException("ไม่พบไฟล์: " + path);
+            res = ThaiBraille.Core.Output.BrailleReader.ReadBack(path, bt, rules);
+        }
+        else
+        {
+            var d = bt.DecodeDetailed(Str(p, "cells"), rules);
+            res = new ThaiBraille.Core.Output.BrailleReader.BackFile(d.Text, d.Reviews, 0, 0);
+        }
+        return new JsonObject
+        {
+            ["text"] = res.Text,
+            ["fromSource"] = res.FromSource, ["lines"] = res.Lines,
+            // words that read both as Thai and as English: the reading chosen and the other one
+            ["review"] = new JsonArray(res.Reviews.Select(r => (JsonNode)new JsonObject
+            {
+                ["cells"] = r.Cells, ["text"] = r.Text, ["alternative"] = r.Alternative, ["english"] = r.English,
+            }).ToArray()),
+        };
     }
 
     private static ThaiBraille.Core.Graphics.TactileOptions GraphicOptions(JsonObject p) => new()
@@ -468,7 +501,9 @@ public sealed class CoreService : IDisposable
             },
             ["unicode"] = Want("unicode") ? BrailleWriters.ToUnicodeText(r.Document, engine.Profile.ReviewMarks) : null,
             ["brf"] = Want("brf") ? BrailleWriters.ToBrf(r.Document) : null,
-            ["pef"] = Want("pef") ? BrailleWriters.ToPef(r.Document, p["title"]?.GetValue<string>() ?? "document") : null,
+            ["pef"] = Want("pef") ? BrailleWriters.ToPef(r.Document, p["title"]?.GetValue<string>() ?? "document", source: SourceMap.Build(r, engine.Profile.Table)) : null,
+            // the print text of each line, saved beside a BRF as file.brf.tbs (exact reading back)
+            ["tbs"] = Want("brf") || Want("tbs") ? SourceMap.Build(r, engine.Profile.Table) : null,
         };
     }
 

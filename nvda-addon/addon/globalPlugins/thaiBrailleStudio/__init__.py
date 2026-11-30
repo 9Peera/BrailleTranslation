@@ -444,7 +444,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 			def done(result):
 				# Translators: title of the window with a back-translated braille file.
-				ui.browseableMessage(result["text"], _("Braille file as print: {name}").format(name=os.path.basename(path)))
+				text = result["text"] + logic.back_review_text(result.get("review") or [], is_thai_ui())
+				ui.browseableMessage(text, _("Braille file as print: {name}").format(name=os.path.basename(path)))
 
 			# Translators: reported when back-translation fails.
 			self.run_in_background(work, done, _("Could not read the braille file"))

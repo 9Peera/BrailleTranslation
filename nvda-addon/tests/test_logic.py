@@ -290,6 +290,15 @@ def translation_choices():
 			assert m.thai_table(g, e) in tables, (g, e)
 
 
+@test
+def back_review_section():
+	from thaiBrailleStudio import logic as m
+	assert m.back_review_text([]) == ""
+	t = m.back_review_text([{"text": "กด", "alternative": "good"}])
+	assert "1 คำ" in t and "กด (หรือ good)" in t
+	assert "good" in m.back_review_text([{"text": "กด", "alternative": "good"}], thai=False)
+
+
 def source_msgids():
 	ids = set()
 	for name in os.listdir(PKG_DIR):

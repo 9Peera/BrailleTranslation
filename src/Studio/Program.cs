@@ -103,7 +103,9 @@ namespace ThaiBraille.Studio
             if (ext == ".brf" || ext == ".pef")
             {
                 // braille file → print: written beside the original (or to the temp folder) and opened in the text editor
-                var text = host.BackTranslate(Path.GetFullPath(o.Input));
+                var back = host.BackTranslateDetailed(Path.GetFullPath(o.Input));
+                // words that read both as Thai and as English: the person chooses (not when another program waits for the result)
+                var text = o.Result == null ? host.CheckBackReading(owner, back) : back.Text;
                 var name = Path.GetFileNameWithoutExtension(o.Input) + " (ตัวพิมพ์).txt";
                 string outPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(o.Input)) ?? "", name);
                 try { File.WriteAllText(outPath, text + Environment.NewLine, new UTF8Encoding(true)); }
@@ -213,6 +215,19 @@ namespace ThaiBraille.Studio
             File.Delete(brf);
             if (back.Replace("\n", "").Replace(" ", "") != "อักษรเบรลล์ไทยบรรทัดที่สอง") throw new Exception("back-translate: " + back);
             sb.AppendLine("ok  BRF back to print");
+            // English inside Thai: read back by the word lists; ambiguous words listed for checking
+            var mixed = host.Translate(new SourceSnapshot { Text = "ประชุม online กับ Peera ที่ Bangkok", Title = "mixed.txt" });
+            var brf2 = Path.Combine(Path.GetTempPath(), "tbs-selftest-" + Guid.NewGuid().ToString("N") + ".brf");
+            File.WriteAllText(brf2, mixed.Brf, Encoding.ASCII);
+            var mixedBack = host.BackTranslateDetailed(brf2);
+            File.WriteAllText(brf2 + ".tbs", mixed.Source ?? "", new UTF8Encoding(false));
+            var exact = host.BackTranslateDetailed(brf2);
+            File.Delete(brf2); File.Delete(brf2 + ".tbs");
+            if (!mixedBack.Text.Contains("online") || !mixedBack.Text.Contains("Bangkok")) throw new Exception("English back: " + mixedBack.Text);
+            if (exact.FromSource < 1 || !exact.Text.Contains("Peera")) throw new Exception("source kept with BRF: " + exact.Text);
+            var rv = new BackResult { Text = "กด Enter แล้ว กด", Reviews = { new BackReview { Cells = "⠛⠙", Text = "กด", Alternative = "good" }, new BackReview { Cells = "⠛⠙", Text = "กด", Alternative = "good" } } };
+            if (BackReviewForm.Apply(rv, new[] { rv.Reviews[1] }) != "กด Enter แล้ว good") throw new Exception("review apply");
+            sb.AppendLine("ok  English inside Thai read back: " + mixedBack.Text + " | from kept source " + exact.FromSource + "/" + exact.Lines);
             // ภาพนูน: a JPEG (read by System.Drawing, as the tool does) → PNG → braille cells and a high-resolution page
             var jpg = Path.Combine(Path.GetTempPath(), "tbs-selftest-" + Guid.NewGuid().ToString("N") + ".png");
             using (var bmp = new System.Drawing.Bitmap(200, 120))

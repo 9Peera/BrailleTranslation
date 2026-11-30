@@ -216,10 +216,33 @@ namespace ThaiBraille.WordAddin
         /// <summary>A BRF / PEF / Unicode braille file read back as print, with the table in the settings.</summary>
         public string BackTranslate(string path)
         {
+            return BackTranslateDetailed(path).Text;
+        }
+
+        public BackResult BackTranslateDetailed(string path)
+        {
             var old = Cursor.Current;
             Cursor.Current = Cursors.WaitCursor;
-            try { return WithService(c => c.BackTranslate(path, null, _settings.Table)); }
+            try { return WithService(c => c.BackTranslateDetailed(path, null, _settings.Table)); }
             finally { Cursor.Current = old; }
+        }
+
+        /// <summary>
+        /// Words that read both as Thai and as English: the person chooses (and the choices are remembered for the
+        /// next file). Returns the text with the choices applied.
+        /// </summary>
+        public string CheckBackReading(IWin32Window owner, BackResult res)
+        {
+            if (res.Reviews.Count == 0) return res.Text;
+            using (var f = new BackReviewForm(res))
+            {
+                if (f.ShowDialog(owner) != DialogResult.OK) return res.Text;
+                var flips = f.Flipped;
+                if (f.Remember)
+                    foreach (var r in flips)
+                        try { WithService(c => { c.AddBackRule(r.Cells, r.Alternative, _settings.Table); return 0; }); } catch { }
+                return BackReviewForm.Apply(res, flips);
+            }
         }
 
         private OcrOptions OcrSettings()
@@ -394,7 +417,11 @@ namespace ThaiBraille.WordAddin
                 {
                     case "pef": File.WriteAllText(d.FileName, res.Pef ?? "", new UTF8Encoding(false)); break;
                     case "txt": File.WriteAllText(d.FileName, res.Unicode ?? "", new UTF8Encoding(true)); break;
-                    default: File.WriteAllText(d.FileName, res.Brf ?? "", Encoding.ASCII); break;
+                    default:
+                        File.WriteAllText(d.FileName, res.Brf ?? "", Encoding.ASCII);
+                        // the print text beside the BRF: reading the file back gives English words and names exactly
+                        if (!string.IsNullOrEmpty(res.Source)) File.WriteAllText(d.FileName + ".tbs", res.Source, new UTF8Encoding(false));
+                        break;
                 }
             }
         }

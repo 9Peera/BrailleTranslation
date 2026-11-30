@@ -1,0 +1,51 @@
+# Thai sentences with English words, for measuring how English inside Thai braille is read back (written for this project, CC0).
+แมว กินปลา the cat
+ฉันใช้ Microsoft Word ทุกวัน
+นักเรียนอ่าน Harry Potter
+ประชุม online กับ Peera ที่ Bangkok
+ครูสอนคำว่า apple banana และ orange
+เปิด Notepad แล้วพิมพ์ข้อความ
+กด Enter เพื่อยืนยัน
+ส่งอีเมลถึง John Smith ก่อนเที่ยง
+โปรแกรมอ่านหน้าจอ NVDA ใช้ได้ฟรี
+เพลง Happy Birthday to you
+ใช้คำสั่ง copy และ paste
+ไฟล์ชื่อ report อยู่ในโฟลเดอร์ documents
+เรียนภาษาอังกฤษคำว่า book pen และ school
+บริษัทใช้ระบบ cloud computing
+นักศึกษาเขียน thesis เรื่อง machine learning
+ร้านกาแฟชื่อ Coffee House อยู่ใกล้บ้าน
+เขาทำงานเป็น software engineer
+ประโยค I love Thailand แปลว่าฉันรักประเทศไทย
+เครื่องพิมพ์ Index Everest พิมพ์อักษรเบรลล์ได้สองหน้า
+คำว่า good morning ใช้ทักทายตอนเช้า
+หนังสือ The Little Prince เป็นวรรณกรรมเยาวชน
+ดาวน์โหลดแอป Google Maps
+ทีมฟุตบอล Manchester United
+อาจารย์สอนวิชา computer science
+ตั้งรหัสผ่านใน settings
+ผู้ป่วยต้องพบ doctor ทุกเดือน
+คลิกปุ่ม start แล้วเลือก programs
+ศัพท์ทางการแพทย์ blood pressure หมายถึงความดันโลหิต
+งาน workshop จัดที่โรงแรม
+เขียนจดหมายถึง Mr Brown
+ประเทศ Japan และ Korea อยู่ในเอเชีย
+ใช้ Facebook และ Line ติดต่อเพื่อน
+คำว่า water แปลว่าน้ำ
+ฟังเพลงผ่าน Spotify ทุกคืน
+นักเรียนท่องคำศัพท์ red blue green
+ระบบ GPS บอกตำแหน่ง
+พิมพ์ข้อความใน Notepad plus plus
+เราเรียน grammar ทุกวันจันทร์
+สถานี BTS อยู่ใกล้ที่ทำงาน
+คำว่า thank you ใช้ขอบคุณ
+ครูให้อ่านเรื่อง Romeo and Juliet
+เขาชอบดูซีรีส์ Friends
+โครงการ smart city ของจังหวัด
+ใช้ keyboard แทนเมาส์
+อ่านข่าวจาก BBC News
+ไปเที่ยว London กับ Paris
+แอป Be My Eyes ช่วยคนตาบอด
+คะแนน TOEIC ของเขาสูง
+หัวข้อ climate change สำคัญมาก
+แปลประโยค where is the station
