@@ -383,6 +383,8 @@ namespace ThaiBraille.WordAddin
             check(vp.ThroughDriver && !vp.SendsLayout && Embossers.Find("braillo-400-sr").Protocol == "panel"
                 && Embossers.All.Select(m => m.Id).Distinct().Count() == Embossers.All.Length
                 && dots.Count == 3 && Math.Abs(dots[1].X - 16.2f) < 0.01 && Math.Abs(dots[2].Y - 22.5f) < 0.01, "embossers: Braillo, ViewPlus driver dots");
+            check(BrailleEditorForm.ToBrf(new[] { "⠁⠃⠀", BrailleEditorForm.PageBreak, "⠿" }) == "AB\r\n\f=\r\n"
+                && BrailleEditorForm.FromBrf("ab=") == "⠁⠃⠿", "braille editor: BRF in and out, page breaks");
 
             var src = WordText.Normalize("อักษรเบรลล์\rภาษาไทย\a");
             check(src.Length == "อักษรเบรลล์\rภาษาไทย\a".Length, "Word text keeps offsets");

@@ -38,6 +38,7 @@ $ShortcutName = "Thai Braille Studio"
 $SendToName = "อักษรเบรลล์ (Thai Braille Studio)"
 $ReportName = "แจ้งปัญหา Thai Braille Studio"
 $TactileName = "ภาพนูน Thai Braille Studio"
+$EditorName = "แก้ไขอักษรเบรลล์ Thai Braille Studio"
 $UninstallName = "ถอนการติดตั้ง Thai Braille Studio"
 $Title = "Thai Braille Studio"
 $UninstallKeyName = "ThaiBrailleStudio"
@@ -182,7 +183,7 @@ foreach ($name in @("tbs", "ThaiBrailleStudio")) {
 if ($Uninstall) {
     Remove-WordRegistration
     if (Test-Path $AppKey) { Remove-ItemProperty $AppKey -Name StudioPath, CorePath -ErrorAction SilentlyContinue }   # settings stay
-    foreach ($l in @((Join-Path $ProgramsDir "$ShortcutName.lnk"), (Join-Path $ProgramsDir "$ReportName.lnk"), (Join-Path $ProgramsDir "$TactileName.lnk"), (Join-Path $ProgramsDir "$UninstallName.lnk"), (Join-Path $SendToDir "$SendToName.lnk"))) { if (Test-Path $l) { Remove-Item $l -Force } }
+    foreach ($l in @((Join-Path $ProgramsDir "$ShortcutName.lnk"), (Join-Path $ProgramsDir "$ReportName.lnk"), (Join-Path $ProgramsDir "$TactileName.lnk"), (Join-Path $ProgramsDir "$EditorName.lnk"), (Join-Path $ProgramsDir "$UninstallName.lnk"), (Join-Path $SendToDir "$SendToName.lnk"))) { if (Test-Path $l) { Remove-Item $l -Force } }
     if (Test-Path $UninstallKey) { Remove-Item $UninstallKey -Recurse -Force }
     if ($npp) {
         $pd = Join-Path $npp "plugins\ThaiBrailleStudio"
@@ -236,6 +237,7 @@ if (Test-Path $studioExe) {
         New-Shortcut (Join-Path $ProgramsDir "$ShortcutName.lnk") $studioExe "แปลไฟล์ข้อความเป็นอักษรเบรลล์ แก้คำ และพิมพ์"
         New-Shortcut (Join-Path $ProgramsDir "$ReportName.lnk") $studioExe "แจ้งปัญหาการใช้งานให้ผู้พัฒนา" "--mode report"
         New-Shortcut (Join-Path $ProgramsDir "$TactileName.lnk") $studioExe "ทำภาพนูนจากภาพ แล้วพิมพ์ด้วยเครื่องพิมพ์อักษรเบรลล์" "--mode tactile"
+        New-Shortcut (Join-Path $ProgramsDir "$EditorName.lnk") $studioExe "เขียนและแก้อักษรเบรลล์ด้วย 6 ปุ่ม" "--mode editor"
         if (-not $AllUsers) { New-Shortcut (Join-Path $SendToDir "$SendToName.lnk") $studioExe "แปลไฟล์นี้เป็นอักษรเบรลล์" }
     }
     $done += "โปรแกรม Thai Braille Studio (เมนูเริ่ม และ คลิกขวาที่ไฟล์ → ส่งไปยัง)"

@@ -44,7 +44,7 @@ namespace ThaiBraille.WordAddin.UI
             _braille.Multiline = true; _braille.ReadOnly = true; _braille.WordWrap = false; _braille.ScrollBars = ScrollBars.Both;
             _braille.Font = new Font(InkRtf.BrailleFont, 18f); _braille.BackColor = Color.White; _braille.Dock = DockStyle.Fill;
             _braille.AccessibleName = "อักษรเบรลล์"; _braille.HideSelection = false; _braille.TabIndex = 0;
-            _braille.AccessibleDescription = "Enter ไปต้นฉบับ · F2 แก้คำ · F4 รูปแบบย่อหน้า · F8 จุดที่ควรตรวจถัดไป · Ctrl+D ตำแหน่ง";
+            _braille.AccessibleDescription = "Enter ไปต้นฉบับ · F2 แก้คำ · F4 รูปแบบย่อหน้า · F8 จุดที่ควรตรวจถัดไป · F9 มุมมองคู่ · Ctrl+D ตำแหน่ง";
             _braille.KeyDown += BrailleKeyDown;
             _braille.KeyUp += (s, e) => UpdateWhere();
             _braille.MouseUp += (s, e) => UpdateWhere();
@@ -63,6 +63,10 @@ namespace ThaiBraille.WordAddin.UI
             buttons.Controls.Add(MakeButton("แก้คำ (F2)", CorrectAtCaret));
             buttons.Controls.Add(MakeButton("พิมพ์อักษรเบรลล์...", () => Safe(() => _host.Emboss(this, Result, _snap.Title))));
             buttons.Controls.Add(MakeButton("พิมพ์เครื่องพิมพ์ปกติ", () => { ChosenAction = PreviewAction.InkPrint; Close(); }));
+            buttons.Controls.Add(MakeButton("มุมมองคู่ (F9)", ToggleDual));
+            buttons.Controls.Add(MakeButton("แก้ไขอักษรเบรลล์...", () => Safe(() => _host.ShowEditor(this, null,
+                Result.Pages.SelectMany((p, i) => (i > 0 ? new[] { BrailleEditorForm.PageBreak } : new string[0]).Concat(p.Lines.Select(l => l.Cells))),
+                _snap.Title + ".brf"))));
             buttons.Controls.Add(MakeButton("บันทึก BRF...", () => Safe(() => _host.Save(this, Result, "brf", _snap))));
             buttons.Controls.Add(MakeButton("บันทึก PEF...", () => Safe(() => _host.Save(this, Result, "pef", _snap))));
             buttons.Controls.Add(MakeButton("บันทึกข้อความเบรลล์...", () => Safe(() => _host.Save(this, Result, "txt", _snap))));
@@ -108,6 +112,23 @@ namespace ThaiBraille.WordAddin.UI
             return b;
         }
 
+        private bool _dual;
+
+        /// <summary>F9: each braille line followed by its print (for a sighted teacher checking, or a reader learning braille).</summary>
+        private void ToggleDual()
+        {
+            int row = CurrentRow;
+            int[] at = row >= 0 && row < _rows.Count ? _rows[row] : null;
+            _dual = !_dual;
+            Fill(0);
+            if (at != null)
+            {
+                int r = _rows.FindIndex(x => x != null && x[0] == at[0] && x[1] == at[1]);
+                if (r >= 0) { _braille.SelectionStart = _braille.GetFirstCharIndexFromLine(r); _braille.ScrollToCaret(); }
+            }
+            _where.Text = _dual ? "มุมมองคู่: ใต้บรรทัดอักษรเบรลล์มีตัวพิมพ์ (F9 ปิด)" : "แสดงอักษรเบรลล์อย่างเดียว (F9 มุมมองคู่)";
+        }
+
         private void Safe(System.Action a)
         {
             try { a(); }
@@ -123,7 +144,17 @@ namespace ThaiBraille.WordAddin.UI
                 // Pages are separated by an empty line only: a printed "── หน้า n ──" header has no braille form and
                 // shows as junk cells on a braille display. The position box below says which page the caret is on.
                 if (p > 0) { lines.Add(""); _rows.Add(null); }
-                for (int l = 0; l < Result.Pages[p].Lines.Count; l++) { lines.Add(Result.Pages[p].Lines[l].Cells); _rows.Add(new[] { p, l }); }
+                for (int l = 0; l < Result.Pages[p].Lines.Count; l++)
+                {
+                    var line = Result.Pages[p].Lines[l];
+                    lines.Add(line.Cells); _rows.Add(new[] { p, l });
+                    // dual view: the print of the line under it (the same row for Enter, F2 and the position)
+                    if (_dual)
+                    {
+                        var print = WordText.LineSource(_snap.Text, line.Spans.Select(s => (s.Start, s.Length)));
+                        if (print.Length > 0) { lines.Add(print); _rows.Add(new[] { p, l, 1 }); }
+                    }
+                }
             }
             _braille.Lines = lines.ToArray();
             _review.Items.Clear();
@@ -196,6 +227,7 @@ namespace ThaiBraille.WordAddin.UI
             else if (e.KeyCode == Keys.F2) { e.SuppressKeyPress = true; CorrectAtCaret(); }
             else if (e.KeyCode == Keys.F8) { e.SuppressKeyPress = true; NextReview(e.Shift ? -1 : 1); }
             else if (e.KeyCode == Keys.F4) { e.SuppressKeyPress = true; LayoutAtCaret(); }
+            else if (e.KeyCode == Keys.F9) { e.SuppressKeyPress = true; ToggleDual(); }
             else if (e.Control && e.KeyCode == Keys.D) { e.SuppressKeyPress = true; UpdateWhere(); _where.Focus(); }
         }
 
