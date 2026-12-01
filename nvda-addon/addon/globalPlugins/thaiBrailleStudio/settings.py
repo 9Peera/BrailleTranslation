@@ -139,6 +139,9 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 		# Translators: checkbox.
 		self.reviewMarks = h.addItem(wx.CheckBox(self, label=_("Mark words to review with dots 7 and 8 in the &preview")))
 		self.reviewMarks.SetValue(c["reviewMarks"])
+		# Translators: a check box in the settings; unchecked = the margins are inside every page and file (as before).
+		self.marginsAtPrint = h.addItem(wx.CheckBox(self, label=_("As you see: pages start at the top left, the page &margins are added when embossing")))
+		self.marginsAtPrint.SetValue(c["marginsAtPrint"])
 
 		# Translators: label of the path to tbs.exe (empty = bundled copy).
 		self.serverPath = h.addLabeledControl(_("BrailleCore program (tbs.exe, empty = built in)"), wx.TextCtrl, value=c["serverPath"])
@@ -278,6 +281,7 @@ class ThaiBrailleSettingsPanel(SettingsPanel):
 		c["marginRight"] = f["right"]
 		c["spaceWords"] = self.spaceWords.GetValue()
 		c["reviewMarks"] = self.reviewMarks.GetValue()
+		c["marginsAtPrint"] = self.marginsAtPrint.GetValue()
 		c["serverPath"] = self.serverPath.GetValue().strip()
 		c["ocrEngine"] = logic.OCR_ENGINES[self.ocrEngine.GetSelection()]
 		c["ocrUrl"] = self.ocrUrl.GetValue().strip()

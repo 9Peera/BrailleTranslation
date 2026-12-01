@@ -151,21 +151,20 @@ namespace ThaiBraille.WordAddin
         }
 
         /// <summary>Sends BRF pages to the embosser without asking (the batch asks once for the whole queue).</summary>
-        public void SendBrf(string brf, string title, int copies = 1)
+        public void SendBrf(string brf, string title, int copies = 1, bool addMargins = false)
         {
             var model = _settings.Model;
             if (model.ThroughDriver)
             {
-                var paper = _settings.SelectedPaper;
-                float left = (float)Math.Max(0, (paper.WidthMm - paper.Cells * DriverPrinter.CellMm) / 2 + 1);
-                float top = (float)Math.Max(0, (paper.HeightMm - paper.Lines * DriverPrinter.LineMm) / 2 + 1);
+                float left, top;
+                DriverOrigin(addMargins, out left, out top);
                 var pagesDots = BrfPages.Split(brf).Select(pg => DriverPrinter.BrailleDots(pg.Replace("\r", "").Split('\n')
                     .Select(BrailleEditorForm.FromBrf).ToList(), left, top)).ToList();
                 DriverPrinter.Print(_settings.Embosser, title, pagesDots, Math.Max(1, copies));
                 return;
             }
             int cells = Math.Max(4, _settings.EffectiveCells), lines = Math.Max(3, _settings.EffectiveLines);
-            var job = Embossers.Job(model, brf, cells, lines, _settings.Duplex, Math.Max(1, copies), _settings.Booklet);
+            var job = Embossers.Job(model, WithPageMargins(brf, addMargins), cells, lines, _settings.Duplex, Math.Max(1, copies), _settings.Booklet);
             for (int i = 0; i < job.Sends; i++) RawPrinter.Send(_settings.Embosser, title, job.Data);
         }
 

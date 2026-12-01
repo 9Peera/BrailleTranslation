@@ -57,6 +57,8 @@ CONF_SPEC = {
 	"ocrModel": "string(default='')",
 	# shared folder of the team's corrections; empty = the one set in Word / Thai Braille Studio
 	"teamFolder": "string(default='')",
+	# as you see: pages and BRF/PEF files are the text area at the top left, every page full; margins come when embossing
+	"marginsAtPrint": "boolean(default=True)",
 }
 config.conf.spec[CONF_SECTION] = CONF_SPEC
 
@@ -135,6 +137,8 @@ def profile_from_config() -> dict:
 	}
 	if c["runningHead"].strip():
 		p["runningHead"] = c["runningHead"].strip()
+	if c["marginsAtPrint"]:
+		p["marginsAtPrint"] = True
 	team = team_folder()
 	if team:
 		p["teamFolder"] = team

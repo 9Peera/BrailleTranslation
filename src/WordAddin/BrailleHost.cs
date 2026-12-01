@@ -392,13 +392,36 @@ namespace ThaiBraille.WordAddin
             int words = res.Review.Count - checks.Count;
             if (words > 0) msg += string.Format("\n\nมี {0} คำที่ควรตรวจก่อนพิมพ์", words);
             if (res.HardSplits > 0) msg += string.Format("\nมีการตัดกลางคำ {0} ครั้ง", res.HardSplits);
+            msg += "\n\n" + _settings.DescribeLayout();
             string range = null;
             var chosen = EmbossForm.Ask(owner, msg, res.Pages.Count, PageLabels(res), ref range);
             if (chosen == null) return;
             var brf = chosen.Count == res.Pages.Count ? res.Brf ?? "" : BrfPages.Select(res.Brf ?? "", chosen);
+            brf = WithPageMargins(brf, _settings.MarginsAtPrint);   // as you see: the page margins come now
             var job = Embossers.Job(model, brf, cells, lines, _settings.Duplex, _settings.Copies, booklet);
             for (int i = 0; i < job.Sends; i++) RawPrinter.Send(_settings.Embosser, title + " (อักษรเบรลล์)", job.Data);
             MessageBox.Show(owner, "ส่งงานพิมพ์อักษรเบรลล์แล้ว: " + PageRange.Describe(chosen, res.Pages.Count, PageLabels(res)), Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        /// <summary>A BRF "as you see" with the page margins of the settings added (when <paramref name="add"/>).</summary>
+        public string WithPageMargins(string brf, bool add)
+        {
+            if (!add) return brf;
+            var f = _settings.Fit();
+            return BrfPages.AddMargins(brf, f.Top, f.Left);
+        }
+
+        /// <summary>Where the first cell goes on the sheet for driver embossers: the paper's braille area centred on the
+        /// sheet, moved by the page margins when they are not in the pages already.</summary>
+        private void DriverOrigin(bool addMargins, out float left, out float top)
+        {
+            var paper = _settings.SelectedPaper;
+            left = (float)Math.Max(0, (paper.WidthMm - paper.Cells * DriverPrinter.CellMm) / 2 + 1);
+            top = (float)Math.Max(0, (paper.HeightMm - paper.Lines * DriverPrinter.LineMm) / 2 + 1);
+            if (!addMargins) return;
+            var f = _settings.Fit();
+            left += f.Left * DriverPrinter.CellMm;
+            top += f.Top * DriverPrinter.LineMm;
         }
 
         /// <summary>The number printed on each braille page (ก2 for preliminary pages), for choosing pages to emboss.</summary>
@@ -410,15 +433,14 @@ namespace ThaiBraille.WordAddin
         /// <summary>ViewPlus and other driver embossers: each page drawn as dots at braille spacing, through Windows printing.</summary>
         private void EmbossThroughDriver(IWin32Window owner, TranslateResult res, string title, EmbosserModel model, List<ReviewItem> checks)
         {
-            var paper = _settings.SelectedPaper;
-            // the paper's braille area, centred on the sheet; margins are already blank cells/lines in the pages
-            float left = (float)Math.Max(0, (paper.WidthMm - paper.Cells * DriverPrinter.CellMm) / 2 + 1);
-            float top = (float)Math.Max(0, (paper.HeightMm - paper.Lines * DriverPrinter.LineMm) / 2 + 1);
+            float left, top;
+            DriverOrigin(_settings.MarginsAtPrint, out left, out top);
             var pages = res.Pages.Select(p => DriverPrinter.BrailleDots(p.Lines.Select(l => l.Cells).ToList(), left, top)).ToList();
             var msg = string.Format("พิมพ์อักษรเบรลล์ {0} หน้า ผ่านไดรเวอร์ของ \"{1}\" ({2}) จำนวน {3} ชุด?\n\n" +
                 "ในไดรเวอร์ (Printing Preferences) ให้เลือกกระดาษ {4} และการพิมพ์สองหน้าตามต้องการ " +
                 "อักษรเบรลล์ถูกวาดเป็นจุดตามระยะมาตรฐาน (จุดห่าง 2.5 มม. ช่องห่าง 6.2 มม. บรรทัดห่าง 10 มม.)",
-                res.PageCount, _settings.Embosser, model.Name, _settings.Copies, paper.Name);
+                res.PageCount, _settings.Embosser, model.Name, _settings.Copies, _settings.SelectedPaper.Name);
+            msg += "\n\n" + _settings.DescribeLayout();
             if (checks.Count > 0) msg += string.Format("\n\nตรวจก่อนพิมพ์ {0} เรื่อง (F8 ในหน้าแสดงตัวอย่าง)", checks.Count);
             string range = null;
             var chosen = EmbossForm.Ask(owner, msg, res.Pages.Count, PageLabels(res), ref range);
@@ -438,7 +460,7 @@ namespace ThaiBraille.WordAddin
         {
             var p = _settings.ToProfile();
             p.Width = Math.Max(4, width); p.Lines = 200; p.Indent = 0; p.PageNumbers = "None"; p.PrintPages = "None"; p.Format = "Original";
-            p.Paper = null; p.MarginTop = p.MarginBottom = p.MarginLeft = p.MarginRight = 0; p.RunningHead = null;
+            p.Paper = null; p.MarginTop = p.MarginBottom = p.MarginLeft = p.MarginRight = 0; p.RunningHead = null; p.MarginsAtPrint = false;
             var r = WithService(c => c.Translate(text, p));
             return r.Pages.SelectMany(pg => pg.Lines).Select(l => (l.Cells ?? "").TrimEnd('\u2800')).Where(l => l.Length > 0).ToList();
         }
@@ -456,7 +478,9 @@ namespace ThaiBraille.WordAddin
         }
 
         /// <summary>Sends a BRF (a braille-cell graphic) to the braille embosser chosen in the settings.</summary>
-        public void EmbossBrf(IWin32Window owner, string brf, string title)
+        /// <param name="margins">Ask whether to add the page margins, checked as given (null: never add them — a tactile
+        /// page already fills the paper).</param>
+        public void EmbossBrf(IWin32Window owner, string brf, string title, bool? margins = null)
         {
             if (string.IsNullOrWhiteSpace(_settings.Embosser))
             {
@@ -468,22 +492,24 @@ namespace ThaiBraille.WordAddin
             int cells = Math.Max(4, _settings.EffectiveCells), lines = Math.Max(3, _settings.EffectiveLines);
             if (model.ThroughDriver)
             {
-                var paper = _settings.SelectedPaper;
-                float left = (float)Math.Max(0, (paper.WidthMm - paper.Cells * DriverPrinter.CellMm) / 2 + 1);
-                float top = (float)Math.Max(0, (paper.HeightMm - paper.Lines * DriverPrinter.LineMm) / 2 + 1);
+                string r1 = null; bool m1;
+                int count1 = BrfPages.Split(brf).Count;
+                var c1 = EmbossForm.Ask(owner, string.Format("พิมพ์ \"{0}\" {1} หน้า ผ่านไดรเวอร์ของ \"{2}\"\n\n{3}", title, count1, _settings.Embosser, _settings.DescribeLayout()),
+                    count1, null, ref r1, margins, out m1);
+                if (c1 == null) return;
+                float left, top;
+                DriverOrigin(m1, out left, out top);
                 var pagesDots = BrfPages.Split(brf).Select(pg => DriverPrinter.BrailleDots(pg.Replace("\r", "").Split('\n')
                     .Select(BrailleEditorForm.FromBrf).ToList(), left, top)).ToList();
-                string r1 = null;
-                var c1 = EmbossForm.Ask(owner, string.Format("พิมพ์ \"{0}\" {1} หน้า ผ่านไดรเวอร์ของ \"{2}\"", title, pagesDots.Count, _settings.Embosser), pagesDots.Count, null, ref r1);
-                if (c1 == null) return;
                 DriverPrinter.Print(_settings.Embosser, title, c1.Select(i => pagesDots[i]).ToList());
                 return;
             }
             int pages = BrfPages.Split(brf).Count;
-            string r2 = null;
-            var c2 = EmbossForm.Ask(owner, string.Format("ส่ง \"{0}\" {1} หน้า ไปยัง \"{2}\"", title, pages, _settings.Embosser), pages, null, ref r2);
+            string r2 = null; bool m2;
+            var c2 = EmbossForm.Ask(owner, string.Format("ส่ง \"{0}\" {1} หน้า ไปยัง \"{2}\"\n\n{3}", title, pages, _settings.Embosser, _settings.DescribeLayout()),
+                pages, null, ref r2, margins, out m2);
             if (c2 == null) return;
-            var job = Embossers.Job(model, c2.Count == pages ? brf : BrfPages.Select(brf, c2), cells, lines, _settings.Duplex, 1, false);
+            var job = Embossers.Job(model, WithPageMargins(c2.Count == pages ? brf : BrfPages.Select(brf, c2), m2), cells, lines, _settings.Duplex, 1, false);
             for (int i = 0; i < job.Sends; i++) RawPrinter.Send(_settings.Embosser, title + " (ภาพนูน)", job.Data);
         }
 

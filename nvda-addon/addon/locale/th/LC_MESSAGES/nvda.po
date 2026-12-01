@@ -389,3 +389,6 @@ msgstr "ตาราง (&I)"
 
 msgid "Footnotes placement (&J)"
 msgstr "เชิงอรรถ (&J)"
+
+msgid "As you see: pages start at the top left, the page &margins are added when embossing"
+msgstr "แสดงผลตามที่เห็น: หน้าเริ่มชิดซ้ายบน ระยะขอบใส่ตอนส่งพิมพ์ (&M)"

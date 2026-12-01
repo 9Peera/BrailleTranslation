@@ -21,6 +21,7 @@ namespace ThaiBraille.WordAddin.UI
         private readonly ListView _list = new ListView { View = View.Details, FullRowSelect = true, HideSelection = false, Width = 760, Height = 300, MultiSelect = true };
         private readonly TextBox _out = new TextBox { Width = 520 };
         private readonly CheckBox _sub = new CheckBox { Text = "รวมโฟลเดอร์ย่อย (&S)", AutoSize = true };
+        private readonly CheckBox _margins = new CheckBox { Text = "เติมขอบตามการตั้งค่าหน้ากระดาษตอนพิมพ์ (&M)", AutoSize = true };
         private readonly TextBox _range = new TextBox { Width = 200, Text = "ทั้งหมด" };
         private readonly Label _status = new Label { AutoSize = true, MaximumSize = new Size(760, 0) };
         private readonly Button _translate = new Button { Text = "แปลทั้งหมด (&T)", AutoSize = true };
@@ -54,7 +55,8 @@ namespace ThaiBraille.WordAddin.UI
             var outRow = new FlowLayoutPanel { AutoSize = true };
             outRow.Controls.AddRange(new Control[] { new Label { Text = "เก็บไฟล์อักษรเบรลล์ที่ (&U)", AutoSize = true, Margin = new Padding(0, 6, 4, 0) }, _out, chooseOut, openList });
             var printRow = new FlowLayoutPanel { AutoSize = true };
-            printRow.Controls.AddRange(new Control[] { _translate, _stop, new Label { Text = "หน้าที่จะพิมพ์ (&R)", AutoSize = true, Margin = new Padding(12, 6, 4, 0) }, _range, _print, openFolder, close });
+            _margins.Checked = host.Settings.MarginsAtPrint;
+            printRow.Controls.AddRange(new Control[] { _translate, _stop, _margins, new Label { Text = "หน้าที่จะพิมพ์ (&R)", AutoSize = true, Margin = new Padding(12, 6, 4, 0) }, _range, _print, openFolder, close });
             var help = new Label
             {
                 AutoSize = true, MaximumSize = new Size(760, 0), ForeColor = SystemColors.GrayText,
@@ -258,8 +260,9 @@ namespace ThaiBraille.WordAddin.UI
                 jobs.Add(Tuple.Create(item, brf, pages, count));
             }
             var s = _host.Settings;
-            var msg = string.Format("ส่ง {0} ไฟล์ รวม {1} หน้า ไปยัง \"{2}\" ({3}) จำนวน {4} ชุด?\n\n{5}", jobs.Count, jobs.Sum(j => j.Item3.Count), s.Embosser, s.Model.Name, s.Copies,
-                string.Join("\n", jobs.Take(15).Select(j => j.Item1.Name + ": " + PageRange.Describe(j.Item3, j.Item4))) + (jobs.Count > 15 ? "\n…" : ""));
+            var msg = string.Format("ส่ง {0} ไฟล์ รวม {1} หน้า ไปยัง \"{2}\" ({3}) จำนวน {4} ชุด?\n\n{5}\n\n{6}", jobs.Count, jobs.Sum(j => j.Item3.Count), s.Embosser, s.Model.Name, s.Copies,
+                string.Join("\n", jobs.Take(15).Select(j => j.Item1.Name + ": " + PageRange.Describe(j.Item3, j.Item4))) + (jobs.Count > 15 ? "\n…" : ""),
+                _margins.Checked ? s.DescribeLayout() : s.DescribeLayout() + " — ไม่เติมขอบ (ไฟล์มีขอบอยู่แล้ว)");
             if (MessageBox.Show(this, msg, Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
             int sent = 0;
             foreach (var j in jobs)
@@ -269,7 +272,7 @@ namespace ThaiBraille.WordAddin.UI
                 _status.Text = string.Format("กำลังส่ง {0}/{1}: {2}", sent + 1, jobs.Count, item.Name);
                 Application.DoEvents();
                 var brf = j.Item3.Count == j.Item4 ? j.Item2 : BrfPages.Select(j.Item2, j.Item3);
-                _host.SendBrf(brf, Path.GetFileNameWithoutExtension(item.Brf) + " (อักษรเบรลล์)", s.Copies);
+                _host.SendBrf(brf, Path.GetFileNameWithoutExtension(item.Brf) + " (อักษรเบรลล์)", s.Copies, _margins.Checked);
                 item.Printed = j.Item3.Count == j.Item4 ? "ทั้งหมด" : _range.Text.Trim();
                 item.PrintedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
                 item.Status = "ส่งพิมพ์แล้ว";

@@ -144,7 +144,8 @@ namespace ThaiBraille.WordAddin.UI
             for (int i = Math.Min(line, lines.Length) - 1; i >= 0 && lines[i] != PageBreak; i--) lineInPage++;
             lineInPage++;
             string dots = col < cur.Length ? Dots(cur[col]) : "สุดบรรทัด";
-            int width = _host.Settings.EffectiveCells;
+            // as you see: a line holds the text area; with the margins inside the pages: the whole paper
+            int width = _host.Settings.MarginsAtPrint ? _host.Settings.TextCells : _host.Settings.EffectiveCells;
             var warn = width > 0 && cur.Length > width ? string.Format(" — ยาวเกิน {0} ช่อง", width) : "";
             _where.Text = string.Format("หน้า {0} บรรทัด {1} ช่อง {2} จาก {3} · {4}{5}", page, Math.Max(1, lineInPage), col + 1, cur.Length, dots, warn);
             if (line != _lastLine) { _lastLine = line; UpdatePrint(cur); }
@@ -297,7 +298,7 @@ namespace ThaiBraille.WordAddin.UI
         private void Emboss()
         {
             var brf = ToBrf(_text.Lines);
-            _host.EmbossBrf(this, brf, _title);
+            _host.EmbossBrf(this, brf, _title, _host.Settings.MarginsAtPrint);
         }
     }
 }

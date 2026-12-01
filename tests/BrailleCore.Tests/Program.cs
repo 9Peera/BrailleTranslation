@@ -598,6 +598,7 @@ MixedBackTests.Run(t, seg);
 BookTests.Run(t, seg);
 TableNoteTests.Run(t, seg);
 TeamBatchTests.Run(t);
+AsSeenTests.Run(t, seg);
 
 return t.Summary();
 
