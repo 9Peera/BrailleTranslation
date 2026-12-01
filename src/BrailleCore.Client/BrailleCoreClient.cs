@@ -48,6 +48,7 @@ namespace ThaiBraille.Client
         /// <summary>Script (lao, khmer, myanmar, han, kana, hangul) → table for text in that script.</summary>
         public Dictionary<string, string> LanguageTables;
         public string TeamFolder;           // shared folder of approved team corrections
+        public bool MarginsAtPrint;         // as you see: pages without margins (added when embossing)
 
         /// <summary>The profile as the service's JSON object (for methods that take a "profile").</summary>
         public Dictionary<string, object> ToJsonPublic() { return ToJson(); }
@@ -73,6 +74,7 @@ namespace ThaiBraille.Client
             if (!string.IsNullOrEmpty(ThaiTable)) d["thaiTable"] = ThaiTable;
             if (Book != null) d["book"] = Book;
             if (!string.IsNullOrWhiteSpace(TeamFolder)) d["teamFolder"] = TeamFolder;
+            if (MarginsAtPrint) d["marginsAtPrint"] = true;
             if (!string.IsNullOrEmpty(Tables) && Tables != "Auto") d["tables"] = Tables;
             if (!string.IsNullOrEmpty(Notes) && Notes != "Paragraph") d["notes"] = Notes;
             if (LanguageTables != null && LanguageTables.Count > 0)

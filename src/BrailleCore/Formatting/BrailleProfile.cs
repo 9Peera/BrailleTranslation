@@ -83,6 +83,13 @@ public sealed record BrailleProfile
     public int MarginLeft { get; init; }
     public int MarginRight { get; init; }
 
+    /// <summary>
+    /// "As you see" (ตามที่เห็น): the pages are the text area only — line 1, cell 1 at the top left, every page
+    /// filled with blank lines to its full length — and the margins are added when embossing (from the page and
+    /// embosser settings), not in the pages or the BRF/PEF files. Off: the margins are part of every page (as before).
+    /// </summary>
+    public bool MarginsAtPrint { get; init; }
+
     /// <summary>Automatic formatting before translation (see <see cref="AutoFormatter"/>).</summary>
     public FormatMode Format { get; init; } = FormatMode.Auto;
     /// <summary>The rules used in <see cref="FormatMode.Custom"/>.</summary>

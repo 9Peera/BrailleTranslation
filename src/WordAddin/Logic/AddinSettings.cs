@@ -70,6 +70,9 @@ namespace ThaiBraille.WordAddin.Logic
         public string TeamFolder = "";               // shared folder of the team's corrections ("" = none)
         public bool TeamApprover;                    // this person approves the team's corrections
         public bool AutoUpdate = true;               // check GitHub Releases for a new version once a week
+        // ตามที่เห็น (default): the preview, files and ink print are the text area at the top left, every page full;
+        // the page margins are added when embossing. Off: the margins are inside every page and file (as before).
+        public bool MarginsAtPrint = true;
         public string LastUpdateCheck = "";          // yyyy-MM-dd            // check OCR models/prompt/server model once a day
         public static readonly string[] OcrEngines = { "auto", "typhoon", "tesseract", "none" };
         public static readonly string[] OcrEngineNames = { "อัตโนมัติ (Typhoon ถ้าตั้งค่าไว้ ไม่เช่นนั้น Tesseract)", "Typhoon OCR", "Tesseract (ออฟไลน์)", "ไม่ใช้ OCR" };
@@ -135,6 +138,7 @@ namespace ThaiBraille.WordAddin.Logic
                 ["Book"] = (Book ?? new BookSettings()).Serialize(), ["UseWordStyles"] = UseWordStyles ? "1" : "0",
                 ["TeamFolder"] = TeamFolder ?? "", ["TeamApprover"] = TeamApprover ? "1" : "0",
                 ["AutoUpdate"] = AutoUpdate ? "1" : "0", ["LastUpdateCheck"] = LastUpdateCheck ?? "",
+                ["MarginsAtPrint"] = MarginsAtPrint ? "1" : "0",
             };
         }
 
@@ -173,6 +177,7 @@ namespace ThaiBraille.WordAddin.Logic
             if (d.TryGetValue("TeamFolder", out v)) s.TeamFolder = (v ?? "").Trim();
             s.TeamApprover = Bool(d, "TeamApprover", false);
             s.AutoUpdate = Bool(d, "AutoUpdate", true);
+            s.MarginsAtPrint = Bool(d, "MarginsAtPrint", true);
             if (d.TryGetValue("LastUpdateCheck", out v)) s.LastUpdateCheck = v ?? "";
             if (d.TryGetValue("Format", out v) && Array.IndexOf(FormatModes, v) >= 0) s.Format = v;
             s.CollapseSpaces = Bool(d, "CollapseSpaces", true); s.TidyPunctuation = Bool(d, "TidyPunctuation", true);
@@ -259,7 +264,18 @@ namespace ThaiBraille.WordAddin.Logic
                 MarginTop = Fit().Top, MarginBottom = Fit().Bottom, MarginLeft = Fit().Left, MarginRight = Fit().Right,
                 Width = TextCells, Lines = TextLines,
                 TeamFolder = string.IsNullOrWhiteSpace(TeamFolder) ? null : TeamFolder.Trim(),
+                MarginsAtPrint = MarginsAtPrint,
             };
+        }
+
+        /// <summary>The text area and margins in words, for the emboss confirmation.</summary>
+        public string DescribeLayout()
+        {
+            var f = Fit();
+            var text = string.Format("เนื้อหา {0} ตัวอักษร × {1} บรรทัด · กระดาษ {2} × {3}", f.Cells, f.Lines, f.Left + f.Cells + f.Right, f.Top + f.Lines + f.Bottom);
+            return text + (MarginsAtPrint
+                ? string.Format(" · ขอบบน {0} ซ้าย {1} (ใส่ตอนส่งพิมพ์)", f.Top, f.Left)
+                : string.Format(" · ขอบบน {0} ซ้าย {1} (อยู่ในหน้าแล้ว)", f.Top, f.Left));
         }
     }
 

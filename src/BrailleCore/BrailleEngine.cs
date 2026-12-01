@@ -208,11 +208,19 @@ public sealed class BrailleEngine
         if (margins && lines < 3) throw new ArgumentException($"ระยะขอบบนและล่างรวมกันมากเกินไป: เหลือ {lines} บรรทัดต่อหน้า (ต้องมีอย่างน้อย 3)");
         var inner = p with { CellsPerLine = cells, LinesPerPage = lines };
         var d = new LineFormatter(inner).Format(tokens, styles, PageNumberCells, marks, PrintNumberCells, HeaderLines);
+        if (p.MarginsAtPrint)
+        {
+            // as you see: the text area, every page as long as a page (the margins come when embossing)
+            foreach (var page in d.Pages)
+                while (page.Lines.Count < lines) page.Lines.Add(new BrailleLine { Fixed = true });
+            return d;
+        }
         if (p.MarginLeft == 0 && p.MarginRight == 0 && p.MarginTop == 0 && p.MarginBottom == 0) return d;
         var full = new BrailleDocument { CellsPerLine = p.CellsPerLine, LinesPerPage = p.LinesPerPage, LongWordSplits = d.LongWordSplits, HardSplits = d.HardSplits };
+        full.Volumes.AddRange(d.Volumes);   // a book keeps its volumes and page numbers (ก2…) inside the margins too
         foreach (var page in d.Pages)
         {
-            var np = new BraillePage { Number = page.Number };
+            var np = new BraillePage { Number = page.Number, Volume = page.Volume, Prelim = page.Prelim, Label = page.Label };
             for (int i = 0; i < p.MarginTop; i++) np.Lines.Add(new BrailleLine { Fixed = true });
             foreach (var l in page.Lines)
             {

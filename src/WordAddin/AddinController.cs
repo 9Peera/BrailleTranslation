@@ -424,6 +424,10 @@ namespace ThaiBraille.WordAddin
             {
                 var res = c.Translate(src, new AddinSettings().ToProfile(), null, new[] { "brf", "pef", "unicode" }, "selftest");
                 check(res.PageCount >= 1 && !string.IsNullOrEmpty(res.Brf), "translate through tbs serve");
+                var fit = new AddinSettings().Fit();
+                check(res.Pages.All(pg => pg.Lines.Count == fit.Lines) && res.Pages[0].Lines[0].Cells.StartsWith("⠼")
+                    && BrfPages.AddMargins(res.Brf, fit.Top, fit.Left).StartsWith(string.Concat(Enumerable.Repeat("\r\n", fit.Top)) + new string(' ', fit.Left) + "#"),
+                    "as you see: pages at the top left, full; margins added when embossing");
                 var snap = new SourceSnapshot { Text = src, Title = "selftest.docx" };
                 var rtf = BuildInkRtf(snap, res, new AddinSettings());
                 check(rtf.StartsWith("{\\rtf1") && rtf.Contains("\\u10"), "ink print RTF");

@@ -61,6 +61,11 @@ namespace ThaiBraille.WordAddin.UI
         private readonly TextBox _tesseract = new TextBox { Width = 360 };
         private bool _keyChanged;
         private readonly CheckBox _autoOcr = new CheckBox { Text = "ตรวจและอัปเดต OCR อัตโนมัติวันละครั้ง (&U)", AutoSize = true };
+        private readonly CheckBox _asSeen = new CheckBox
+        {
+            Text = "แสดงผลตามที่เห็น: หน้าเริ่มชิดซ้ายบน ระยะขอบใส่ตอนส่งพิมพ์ (ค่าเริ่มต้น) (&8)", AutoSize = true,
+            AccessibleDescription = "ไม่เลือก = แบบเดิม: ระยะขอบอยู่ในหน้าตัวอย่างและในไฟล์ BRF/PEF",
+        };
         private readonly CheckBox _autoUpdate = new CheckBox { Text = "ตรวจหา Thai Braille Studio รุ่นใหม่อัตโนมัติสัปดาห์ละครั้ง (&6)", AutoSize = true };
         private readonly TextBox _team = new TextBox { Width = 280 };
         private bool _teamApprover;
@@ -151,6 +156,8 @@ namespace ThaiBraille.WordAddin.UI
             Row(t, "ระยะขอบซ้าย (ตัวอักษร) (&Z)", _mLeft);
             Row(t, "ตำแหน่งข้อความแนวตั้ง (&X)", _vAlign);
             Row(t, "ระยะขอบบน (บรรทัด) (&B)", _mTop);
+            _asSeen.Checked = s.MarginsAtPrint;
+            Row(t, "", _asSeen);
             Row(t, "ย่อหน้า (ตัวอักษร) (&N)", _indent);
             Row(t, "ตำแหน่งเลขหน้าอักษรเบรลล์ (&U)", _pageNumbers);
             Row(t, "ตำแหน่งหน้าอ้างอิงตาดี (&F)", _printPages);
@@ -293,6 +300,7 @@ namespace ThaiBraille.WordAddin.UI
                 PrintPages = AddinSettings.PrintPageModes[Math.Max(0, _printPages.SelectedIndex)], PrintPageShortcut = _shortcut.Text.Trim(),
                 ReportContact = _reportContact ?? "",
                 TeamFolder = _team.Text.Trim(), TeamApprover = _teamApprover, AutoUpdate = _autoUpdate.Checked, LastUpdateCheck = _lastUpdateCheck ?? "",
+                MarginsAtPrint = _asSeen.Checked,
                 Format = AddinSettings.FormatModes[Math.Max(0, _format.SelectedIndex)],
                 CollapseSpaces = _rSpaces.Checked, TidyPunctuation = _rPunct.Checked, JoinLines = _rJoin.Checked,
                 DetectHeadings = _rHead.Checked, DetectLists = _rList.Checked, FlushLeftShortLines = _rBlock.Checked,

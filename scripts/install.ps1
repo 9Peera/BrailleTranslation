@@ -251,7 +251,7 @@ if (Test-Path $studioExe) {
         New-Shortcut (Join-Path $ProgramsDir "$ShortcutName.lnk") $studioExe "แปลไฟล์ข้อความเป็นอักษรเบรลล์ แก้คำ และพิมพ์"
         New-Shortcut (Join-Path $ProgramsDir "$ReportName.lnk") $studioExe "แจ้งปัญหาการใช้งานให้ผู้พัฒนา" "--mode report"
         New-Shortcut (Join-Path $ProgramsDir "$TactileName.lnk") $studioExe "ทำภาพนูนจากภาพ แล้วพิมพ์ด้วยเครื่องพิมพ์อักษรเบรลล์" "--mode tactile"
-        New-Shortcut (Join-Path $ProgramsDir "$EditorName.lnk") $studioExe "เขียนและแก้อักษรเบรลล์ด้วย 6 ปุ่ม" "--mode editor"
+        New-Shortcut (Join-Path $ProgramsDir "$EditorName.lnk") $studioExe "เขียนและแก้อักษรเบรลล์ด้วยการพิมพ์ 6 จุด" "--mode editor"
         New-Shortcut (Join-Path $ProgramsDir "$BatchName.lnk") $studioExe "แปลและพิมพ์หลายไฟล์หรือทั้งโฟลเดอร์" "--mode batch"
         New-Shortcut (Join-Path $ProgramsDir "$ManualName.lnk") $studioExe "คู่มือการใช้งาน บทเรียน และคีย์ลัด" "--mode help"
         if (-not $AllUsers) { New-Shortcut (Join-Path $SendToDir "$SendToName.lnk") $studioExe "แปลไฟล์นี้เป็นอักษรเบรลล์" }

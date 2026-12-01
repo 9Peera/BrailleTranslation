@@ -490,7 +490,10 @@ def plugin_flow_against_real_service():
 		doc3, r3 = shown[-1]
 		assert doc3.text.startswith("# อักษรเบรลล์ไทย") and doc3.start is None
 		heading = next(ln for ln in r3["pages"][0]["lines"] if ln["spans"])
-		assert heading["cells"].startswith("⠀⠀⠀"), "heading centred (after the 2-cell left margin): %r" % [ln["cells"] for ln in r3["pages"][0]["lines"]][:4]
+		# as you see (default): page number on line 1 cell 1, no margin; the heading centred in the text area
+		lines3 = [ln["cells"] for ln in r3["pages"][0]["lines"]]
+		assert lines3[0].startswith("⠼") and heading["cells"].startswith("⠀"), "as you see, heading centred: %r" % lines3[:4]
+		assert len(lines3) == r3["pages"][0].get("lineCount", len(lines3)) and len(set(len(pg["lines"]) for pg in r3["pages"])) == 1, "full pages"
 
 		# NVDA+Alt+O with a BRF file: read back as print in a browseable window
 		brf = p.client().translate("อักษรเบรลล์ไทย\nนักเรียนอ่านหนังสือ", outputs=["brf"], width=30, format="Original")["brf"]

@@ -127,7 +127,7 @@ msgid "Enter one word to correct"
 msgstr "ใส่คำที่จะแก้ 1 คำ"
 
 msgid "Type the braille with F D S J K L first"
-msgstr "พิมพ์อักษรเบรลล์ด้วยปุ่ม F D S J K L ก่อน"
+msgstr "พิมพ์อักษรเบรลล์ 6 จุด (F D S J K L) ก่อน"
 
 msgid "&Paper type"
 msgstr "ชนิดกระดาษ (&P)"
@@ -389,3 +389,6 @@ msgstr "ตาราง (&I)"
 
 msgid "Footnotes placement (&J)"
 msgstr "เชิงอรรถ (&J)"
+
+msgid "As you see: pages start at the top left, the page &margins are added when embossing"
+msgstr "แสดงผลตามที่เห็น: หน้าเริ่มชิดซ้ายบน ระยะขอบใส่ตอนส่งพิมพ์ (&M)"

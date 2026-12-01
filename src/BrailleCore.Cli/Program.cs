@@ -43,6 +43,7 @@ static class Cli
                         [--page-numbers none|bottom|top|topleft] [--markdown]   (ไฟล์ .md เปิด --markdown ให้อัตโนมัติ)
                         [--print-pages corner|line|both|none]   หน้าอ้างอิงตาดีจากเครื่องหมาย [[หน้า 12]] ในข้อความ
                         [--margin-top n] [--margin-bottom n] [--margin-left n] [--margin-right n]   ระยะขอบ (บรรทัด/ตัวอักษร)
+                        [--with-margins]   ใส่ระยะขอบลงในไฟล์ (ค่าเริ่มต้น: ไฟล์ตามที่เห็น ชิดซ้ายบน ขอบใส่ตอนส่งพิมพ์)
                         [--layout auto|original]   จัดรูปแบบอัตโนมัติ (ค่าเริ่มต้น) หรือตามต้นฉบับ
                         [--running-head "ข้อความ"] [--running-head-first-page]   หัวกระดาษ
           tbs batch <โฟลเดอร์|ไฟล์…> -o <โฟลเดอร์ผลลัพธ์> [--subfolders] [--pef] [ตัวเลือกเหมือน translate]
@@ -284,6 +285,8 @@ static class Cli
             },
             MarginTop = o.Int("--margin-top", 0), MarginBottom = o.Int("--margin-bottom", 0),
             MarginLeft = o.Int("--margin-left", 0), MarginRight = o.Int("--margin-right", 0),
+            // as you see: pages and files are the text area; the margins are added by whoever embosses (--with-margins: in the file)
+            MarginsAtPrint = !o.Has("--with-margins"),
         };
         if (o.Get("--paper") is string paper)
         {

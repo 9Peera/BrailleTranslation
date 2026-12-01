@@ -737,6 +737,7 @@ public sealed class CoreService : IDisposable
                 MarginBottom = pr["marginBottom"]?.GetValue<int>() ?? 0,
                 MarginLeft = pr["marginLeft"]?.GetValue<int>() ?? 0,
                 MarginRight = pr["marginRight"]?.GetValue<int>() ?? 0,
+                MarginsAtPrint = pr["marginsAtPrint"]?.GetValue<bool>() ?? false,
                 Format = Enum.Parse<FormatMode>(pr["format"]?.GetValue<string>() ?? "Auto", true),
                 FormatRules = ParseRules(pr["formatRules"] as JsonObject),
                 FormatOverrides = (pr["formatOverrides"] as JsonArray)?.OfType<JsonObject>()

@@ -20,7 +20,7 @@
 | **ระยะ 2:** บริการ `tbs serve` (JSON-RPC 2.0 ผ่าน named pipe รายผู้ใช้ หรือ stdio) — ดู `docs/service-protocol.md` | ✓ |
 | **ระยะ 2:** ไคลเอนต์ C# (C# 7.3 / netstandard2.0 สำหรับ VSTO Word) และ Python (สำหรับส่วนเสริม NVDA) | ✓ |
 | **ระยะ 3 (ทำก่อน):** ส่วนเสริม NVDA — แปลจาก Notepad/Notepad++/Word/ทุกโปรแกรม, พรีวิวที่เส้นเบรลล์แสดงตรงทุกจุด, Enter/routing กลับไปคำต้นฉบับ, แก้คำด้วย 6 จุด, บันทึก BRF/PEF, ไทย/อังกฤษ | ✓ (ทดสอบนอก NVDA แล้ว รอทดสอบใน NVDA จริง) |
-| **ระยะ 2:** ส่วนเสริม Word 2016 – Microsoft 365 (32/64 บิต): แท็บ "อักษรเบรลล์", ตัวอย่างพร้อมกลับไปคำต้นฉบับ, แก้คำด้วยจุด/หกปุ่ม/คำที่ถูกต้อง (ครั้งนี้/เอกสาร/ผู้ใช้/องค์กร), พิมพ์ออกเครื่อง Index โดยตรง, พิมพ์เครื่องพิมพ์ปกติพร้อมข้อความใต้บรรทัด, บันทึก BRF/PEF — ดู `docs/word-addin.md` | ✓ (CI ทดสอบการโหลดผ่าน COM แล้ว รอทดสอบใน Word จริง) |
+| **ระยะ 2:** ส่วนเสริม Word 2016 – Microsoft 365 (32/64 บิต): แท็บ "อักษรเบรลล์", ตัวอย่างพร้อมกลับไปคำต้นฉบับ, แก้คำด้วยเลขจุด/พิมพ์ 6 จุด/คำที่ถูกต้อง (ครั้งนี้/เอกสาร/ผู้ใช้/องค์กร), พิมพ์ออกเครื่อง Index โดยตรง, พิมพ์เครื่องพิมพ์ปกติพร้อมข้อความใต้บรรทัด, บันทึก BRF/PEF — ดู `docs/word-addin.md` | ✓ (CI ทดสอบการโหลดผ่าน COM แล้ว รอทดสอบใน Word จริง) |
 | **ระยะ 2:** ปลั๊กอิน Notepad++ (32/64 บิต, UTF-8/ANSI) และโปรแกรม Thai Braille Studio สำหรับ Notepad/ไฟล์ข้อความ (ส่งไปยัง, เมนูเริ่ม) — ใช้หน้าต่างตัวอย่าง คำแก้ และการพิมพ์ชุดเดียวกับ Word | ✓ (CI ทดสอบการโหลดปลั๊กอินแล้ว รอทดสอบใน Notepad++ จริง) |
 | **ระยะ 4:** นำเข้า PDF (ข้อความไทย ToUnicode/ActualText), PDF สแกนและภาพด้วย OCR ภาษาไทย (Typhoon OCR ผ่าน API หรือรันเอง, Tesseract ออฟไลน์), EPUB, DAISY 2.02/3, DOCX, HTML — `tbs import`, บริการ `import`, เปิดได้ในโปรแกรม Thai Braille Studio — ดู `docs/import.md` | ✓ |
 | **ระยะ 5:** ซ่อมช่องว่างและตัวอักษรลอยภาษาไทยในข้อความจาก OCR/PDF (ระยะห่างจริง + พจนานุกรม; ลบช่องว่างเกิน 100%, ซ่อมตัวอักษรลอย 100% ในชุดวัด), อัปเดต OCR อัตโนมัติ (workflow รายสัปดาห์ + ตัวอัปเดตในเครื่อง), แปลกลับ BRF/PEF → ไทย (เกรด 0/1 100%, เกรด 2 99.85%), NVDA+Alt+O เปิดเอกสาร/ไฟล์อักษรเบรลล์ — ดู `docs/import.md`, `docs/back-translation.md` | ✓ |
@@ -62,7 +62,7 @@ tbs rules add --word ถูกวาง --text "ถูก|วาง"            
 tbs rules add --word หนังสื --text "หนังสือ"                        แก้คำที่ OCR อ่านผิด
 tbs rules list | export f.json | import f.json | disable <id> | approve <id> | history <id>
 tbs rules check --table th-g2.ctb               หาคำแก้ที่ตารางรุ่นใหม่ทำได้เองแล้ว (ลบได้)
-tbs chord FDJK   → ⠛ จุด 1 2 4 5                 ทดลองปุ่ม 6 จุด (F D S J K L)
+tbs chord FDJK   → ⠛ จุด 1 2 4 5                 ทดลองพิมพ์ 6 จุด (F D S J K L)
 tbs corpus data/corpus/thai-core.json            รันชุดทดสอบภาษาไทย
 tbs serve [--pipe ชื่อ] [--stdio]                 บริการสำหรับ Word / Notepad++ / NVDA
 tbs translate -f bok.md --page-numbers bottom     ไฟล์ .md: บรรทัด # ## ### เป็นหัวเรื่อง
@@ -75,7 +75,7 @@ src/BrailleCore/          ไลบรารี (ไม่มี NuGet dependenc
   Native/                 P/Invoke: liblouis, ICU, SQLite (Windows ใช้ icu.dll / winsqlite3.dll ของระบบ)
   Text/                   ThaiNormalizer, ThaiChars (กฎ cluster)
   Segmentation/           ThaiSegmenter (หลายชั้น), MaximalMatcher, WordTrie
-  Translation/            BrailleTranslator (liblouis + inputPos), BrailleCells (จุด/คอร์ด 6 ปุ่ม)
+  Translation/            BrailleTranslator (liblouis + inputPos), BrailleCells (จุด/พิมพ์ 6 จุด)
   Corrections/            CorrectionRule, CorrectionStore (SQLite), RuleSet (ลำดับความสำคัญ)
   Formatting/             BrailleProfile (กระดาษ), LineFormatter (บรรทัด/หน้า/routing)
   Output/                 BRF, PEF, Unicode

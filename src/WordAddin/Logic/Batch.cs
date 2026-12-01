@@ -85,6 +85,26 @@ namespace ThaiBraille.WordAddin.Logic
             return pages;
         }
 
+        /// <summary>
+        /// The page margins for embossing a file made "as you see" (ตามที่เห็น): <paramref name="top"/> blank lines
+        /// above each page and <paramref name="left"/> blank cells before each line with braille on it.
+        /// </summary>
+        public static string AddMargins(string brf, int top, int left)
+        {
+            if (top <= 0 && left <= 0) return brf ?? "";
+            var pad = new string(' ', Math.Max(0, left));
+            var pages = Split(brf).Select(pg =>
+            {
+                var sb = new StringBuilder();
+                for (int i = 0; i < top; i++) sb.Append("\r\n");
+                var lines = pg.Replace("\r", "").Split('\n').ToList();
+                if (lines.Count > 0 && lines[lines.Count - 1].Length == 0) lines.RemoveAt(lines.Count - 1);
+                foreach (var l in lines) sb.Append(l.Length > 0 ? pad + l : l).Append("\r\n");
+                return sb.ToString();
+            });
+            return string.Join("\f", pages);
+        }
+
         /// <summary>Only the chosen pages (0-based), as one BRF.</summary>
         public static string Select(string brf, IEnumerable<int> pages)
         {
