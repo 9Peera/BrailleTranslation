@@ -19,9 +19,15 @@
           <button id="tbsBook" label="หนังสือ..." imageMso="BookmarkInsert" keytip="B" onAction="OnBook"
                   screentip="ปก สารบัญ และการแบ่งเล่ม"
                   supertip="ทำเอกสารนี้เป็นหนังสืออักษรเบรลล์: หน้าปก สารบัญ หมายเหตุผู้ถอด และแบ่งเล่ม การตั้งค่าเก็บไว้ในเอกสาร" />
-          <button id="tbsTactile" label="ภาพนูน..." imageMso="PictureInsertFromFile" keytip="N" onAction="OnTactile"
-                  screentip="ทำภาพนูนจากภาพ"
-                  supertip="เลือกภาพ ปรับให้เป็นลายเส้นหรือพื้นที่ทึบ แล้วแทรกในเอกสารเป็นภาพอักษรเบรลล์ หรือพิมพ์ภาพความละเอียดสูงผ่านไดรเวอร์ของเครื่องพิมพ์อักษรเบรลล์ (เช่น Index)" />
+          <menu id="tbsTactileMenu" label="ภาพนูน" imageMso="PictureInsertFromFile" keytip="N"
+                screentip="ภาพนูนจากรูปภาพ" supertip="จัดรูปแบบและแปลรูปภาพในเอกสาร Word เป็นภาพนูน หรือทำภาพนูนจากไฟล์ภาพ">
+            <button id="tbsPictures" label="รูปภาพในเอกสาร..." imageMso="PictureFormatDialog" keytip="P" onAction="OnPictures"
+                    screentip="จัดรูปแบบรูปภาพในเอกสารเป็นภาพนูน"
+                    supertip="รูปภาพที่แทรกด้วย Word แปลเป็นภาพนูนตรงตำแหน่งในเอกสาร พร้อมคำอธิบายภาพ เลือกรูปก่อนแล้วกด เพื่อจัดรูปแบบรูปนั้นทันที หรือเปิดรายการรูปทั้งหมด" />
+            <button id="tbsTactile" label="จากไฟล์ภาพ..." imageMso="PictureInsertFromFile" keytip="F" onAction="OnTactile"
+                    screentip="ทำภาพนูนจากไฟล์ภาพ"
+                    supertip="เลือกภาพ ปรับให้เป็นลายเส้นหรือพื้นที่ทึบ แล้วแทรกในเอกสารเป็นภาพอักษรเบรลล์ หรือพิมพ์ภาพความละเอียดสูงผ่านไดรเวอร์ของเครื่องพิมพ์อักษรเบรลล์ (เช่น Index)" />
+          </menu>
           <button id="tbsCorrect" label="แก้คำแปล..." imageMso="ReviewNewComment" keytip="C" onAction="OnCorrectWord"
                   screentip="แก้คำที่แปลผิด" supertip="เลือกคำในเอกสาร แล้วพิมพ์อักษรเบรลล์ที่ถูกต้อง (เลขจุด หรือพิมพ์ 6 จุด ด้วย F D S J K L) หรือพิมพ์คำที่ถูกต้อง ระบบจะจำไว้ใช้ในการแปลครั้งต่อไป" />
         </group>

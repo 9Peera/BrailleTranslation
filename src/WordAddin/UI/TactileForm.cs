@@ -40,8 +40,15 @@ namespace ThaiBraille.WordAddin.UI
         private readonly Button _embossBtn = new Button { Text = "พิมพ์ภาพนูน (&E)", AutoSize = true };
         private readonly Button _testBtn = new Button { Text = "พิมพ์หน้าทดสอบ (&T)", AutoSize = true };
         private readonly Button _previewBtn = new Button { Text = "ดูผล (&P)", AutoSize = true };
+        private readonly Button _choose = new Button { Text = "เลือกภาพ... (&O)", AutoSize = true };
+        private readonly CheckBox _center = new CheckBox { Text = "จัดกึ่งกลางบรรทัด (&G)", AutoSize = true };
+        private readonly CheckBox _newPage = new CheckBox { Text = "เริ่มหน้าอักษรเบรลล์ใหม่ (&J)", AutoSize = true };
+        private readonly ComboBox _use = Combo(WordPictures.ModeNames);
+        private readonly Label _useLabel = new Label { Text = "การแปลภาพนี้ (&U)", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 8, 8, 0), Visible = false };
         private string _png;            // the picture as PNG for the translator
         private GraphicResult _last;
+        private int _defaultCells, _defaultLines;
+        private Func<PictureSetting, string, bool> _savePicture;   // a picture of the Word document: keeps its settings
 
         public TactileForm(BrailleHost host, Action<string> insert)
         {
@@ -59,18 +66,23 @@ namespace ThaiBraille.WordAddin.UI
             try { foreach (string p in PrinterSettings.InstalledPrinters) _printer.Items.Add(p); } catch { }
             _printer.Text = (s.Embosser ?? "").Length > 0 ? s.Embosser : _printer.Items.Cast<string>().FirstOrDefault(p => p.IndexOf("Index", StringComparison.OrdinalIgnoreCase) >= 0) ?? "";
             _threshold.Enabled = false;
-            _autoThreshold.CheckedChanged += (o, e) => _threshold.Enabled = !_autoThreshold.Checked;
+            _autoThreshold.CheckedChanged += (o, e) => _threshold.Enabled = !_autoThreshold.Checked && _mode.Enabled;
             _kind.SelectedIndexChanged += (o, e) => ShowKind();
             _info.AccessibleName = "ผลภาพนูน";
             _preview.AccessibleName = "ภาพตัวอย่างจุดนูน";
             _pitch.DecimalPlaces = 0;
 
-            var choose = new Button { Text = "เลือกภาพ... (&O)", AutoSize = true };
+            var choose = _choose;
             choose.Click += (o, e) => ChoosePicture();
+            _defaultCells = (int)_cells.Value; _defaultLines = (int)_lines.Value;
+            _use.SelectedIndex = 0; _use.Visible = false;
+            _use.SelectedIndexChanged += (o, e) => ShowKind();
             var t = new TableLayoutPanel { ColumnCount = 2, AutoSize = true };
             var filePanel = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
             filePanel.Controls.Add(_file); filePanel.Controls.Add(choose);
             Row(t, "ไฟล์ภาพ", filePanel);
+            t.Controls.Add(_useLabel, 0, t.RowCount); _use.AccessibleName = "การแปลภาพนี้";
+            t.Controls.Add(_use, 1, t.RowCount); t.RowCount++;
             Row(t, "ชนิดภาพนูน (&K)", _kind);
             Row(t, "รูปแบบ (&M)", _mode);
             Row(t, "", _autoThreshold);
@@ -81,6 +93,8 @@ namespace ThaiBraille.WordAddin.UI
             Row(t, "ชื่อภาพ (อักษรเบรลล์ด้านบนภาพ) (&N)", _title);
             Row(t, "ความกว้าง (ตัวอักษร) (&C)", _cells);
             Row(t, "ความสูงไม่เกิน (บรรทัด) (&L)", _lines);
+            Row(t, "", _center);
+            Row(t, "", _newPage);
             Row(t, "ระยะห่างจุดภาพ (0.1 มม., Index = 20) (&D)", _pitch);
             Row(t, "เครื่องพิมพ์สำหรับภาพความละเอียดสูง (&Y)", _printer);
             Row(t, "", _info);
@@ -90,7 +104,7 @@ namespace ThaiBraille.WordAddin.UI
             foreach (var b in new[] { _previewBtn, _insertBtn, _saveBtn, _embossBtn, _testBtn, close }) buttons.Controls.Add(b);
             _insertBtn.Visible = insert != null;
             _previewBtn.Click += (o, e) => Run(() => Make());
-            _insertBtn.Click += (o, e) => Run(InsertMarker);
+            _insertBtn.Click += (o, e) => Run(() => { if (_savePicture != null) SavePicture(); else InsertMarker(); });
             _saveBtn.Click += (o, e) => Run(SaveBrf);
             _embossBtn.Click += (o, e) => Run(Emboss);
             _testBtn.Click += (o, e) => Run(PrintTest);
@@ -110,10 +124,73 @@ namespace ThaiBraille.WordAddin.UI
 
         private void ShowKind()
         {
-            _cells.Enabled = _lines.Enabled = !High;
+            bool dots = _savePicture == null || _use.SelectedIndex == 0;   // a picture described in words has no dots to set
+            _cells.Enabled = _lines.Enabled = _center.Enabled = !High && dots;
+            _mode.Enabled = _autoThreshold.Enabled = _invert.Enabled = _thicken.Enabled = _speck.Enabled = dots;
+            _threshold.Enabled = dots && !_autoThreshold.Checked;
             _pitch.Enabled = _printer.Enabled = _testBtn.Enabled = High;
-            _saveBtn.Enabled = !High;
-            _insertBtn.Enabled = !High;
+            _saveBtn.Enabled = !High && dots;
+            _insertBtn.Enabled = !High || _savePicture != null;
+        }
+
+        /// <summary>
+        /// A picture of the Word document (inserted in Word, or there already): the same tool, but "บันทึกการจัดรูปแบบ"
+        /// keeps the settings with the document (the picture is translated where it is) instead of inserting a marker.
+        /// </summary>
+        public TactileForm(BrailleHost host, string picturePath, string pictureName, PictureSetting setting, string altText,
+            Func<PictureSetting, string, bool> save) : this(host, null)
+        {
+            _savePicture = save;
+            Text = "จัดรูปแบบภาพนูน: " + pictureName + " — Thai Braille Studio";
+            _png = picturePath;
+            _file.Text = pictureName;
+            _choose.Visible = false;
+            _use.Visible = _useLabel.Visible = true;
+            _use.SelectedIndex = Math.Max(0, Array.IndexOf(WordPictures.Modes, setting.Mode));
+            var o = TactileLogic.MarkerOptions.Parse(setting.Options);
+            _mode.SelectedIndex = Math.Max(0, Array.IndexOf(TactileLogic.Modes, o.Mode));
+            _autoThreshold.Checked = !o.Threshold.HasValue;
+            if (o.Threshold.HasValue) _threshold.Value = o.Threshold.Value;
+            _invert.Checked = o.Invert;
+            _thicken.Value = o.Thicken;
+            _speck.Value = Math.Min(_speck.Maximum, o.Speck);
+            if (o.Cells.HasValue) _cells.Value = Math.Max(_cells.Minimum, Math.Min(_cells.Maximum, o.Cells.Value));
+            if (o.Lines.HasValue) _lines.Value = Math.Max(_lines.Minimum, Math.Min(_lines.Maximum, o.Lines.Value));
+            _center.Checked = o.Center;
+            _newPage.Checked = o.NewPage;
+            _title.Text = setting.Caption ?? altText ?? "";
+            _title.AccessibleDescription = "คำอธิบายภาพ (Alt Text) ของรูปใน Word แสดงเป็นอักษรเบรลล์ด้านบนภาพ";
+            _insertBtn.Text = "บันทึกการจัดรูปแบบ (&I)";
+            _insertBtn.Visible = true;
+            ShowKind();
+            _info.Text = picturePath == null
+                ? "อ่านรูปนี้เป็นภาพนูนไม่ได้ (ชนิดไฟล์ที่ไม่รองรับ) — เลือก \"เฉพาะคำอธิบายภาพ\" แล้วกด บันทึกการจัดรูปแบบ"
+                : "ปรับการตั้งค่า กด ดูผล (Alt+P) เพื่อตรวจ แล้วกด บันทึกการจัดรูปแบบ (Alt+I) รูปจะถูกแปลเป็นภาพนูนตรงตำแหน่งในเอกสาร";
+            if (picturePath != null) Shown += (o2, e2) => Run(() => Make());
+        }
+
+        /// <summary>The marker words for what is set in the form (size and position only when changed).</summary>
+        private string MarkerWords()
+        {
+            var o = new TactileLogic.MarkerOptions
+            {
+                Mode = TactileLogic.Modes[_mode.SelectedIndex], Threshold = _autoThreshold.Checked ? (int?)null : (int)_threshold.Value,
+                Thicken = (int)_thicken.Value, Invert = _invert.Checked, Speck = (int)_speck.Value,
+                Cells = (int)_cells.Value != _defaultCells ? (int?)(int)_cells.Value : null,
+                Lines = (int)_lines.Value != _defaultLines ? (int?)(int)_lines.Value : null,
+                Center = _center.Checked, NewPage = _newPage.Checked,
+            };
+            return o.Format();
+        }
+
+        private void SavePicture()
+        {
+            var setting = new PictureSetting { Mode = WordPictures.Modes[Math.Max(0, _use.SelectedIndex)], Options = MarkerWords(), Caption = null };
+            if (_savePicture(setting, _title.Text.Trim()))
+            {
+                DialogResult = DialogResult.OK;
+                Close();
+            }
         }
 
         private void Run(Action a)
@@ -205,8 +282,7 @@ namespace ThaiBraille.WordAddin.UI
         private void InsertMarker()
         {
             if (_png == null) throw new InvalidOperationException("ยังไม่ได้เลือกภาพ");
-            var opts = TactileLogic.Options(TactileLogic.Modes[_mode.SelectedIndex], _autoThreshold.Checked ? (int?)null : (int)_threshold.Value, (int)_thicken.Value, _invert.Checked);
-            _insert(TactileLogic.Marker(_png, opts, _title.Text));
+            _insert(TactileLogic.Marker(_png, MarkerWords(), _title.Text));
             DialogResult = DialogResult.OK;
             Close();
         }

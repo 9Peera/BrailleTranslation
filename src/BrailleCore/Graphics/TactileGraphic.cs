@@ -25,6 +25,16 @@ public sealed record TactileOptions
     public int MinSpeck { get; init; } = 2;
     /// <summary>Cut away the white border around the picture.</summary>
     public bool Crop { get; init; } = true;
+
+    // Layout in a document (not used when making the dots)
+    /// <summary>Width in cells (null = the text area).</summary>
+    public int? Cells { get; init; }
+    /// <summary>Height in lines at most (null = a page).</summary>
+    public int? Lines { get; init; }
+    /// <summary>Centred across the line.</summary>
+    public bool Center { get; init; }
+    /// <summary>Starts on a new braille page.</summary>
+    public bool NewPage { get; init; }
 }
 
 /// <summary>A grid of raised (true) and flat dots.</summary>
@@ -64,7 +74,8 @@ public static class TactileGraphic
 {
     /// <summary>
     /// Leading options of a [[ภาพนูน …]] marker: แบบ=เส้น|พื้นที่|อัตโนมัติ (mode=lines|areas|auto), เข้ม=n
-    /// (threshold=n), หนา=n (thicken=n), กลับสี (invert). Returns the options and the description after them.
+    /// (threshold=n), หนา=n (thicken=n), กลับสี (invert), ลบจุด=n (speck=n); in the document: กว้าง=n ตัวอักษร
+    /// (cells=n), สูง=n บรรทัด (lines=n), กลาง (center), หน้าใหม่ (newpage). Returns the options and the description after them.
     /// </summary>
     public static (TactileOptions Options, string Description) ParseOptions(string text)
     {
@@ -89,6 +100,11 @@ public static class TactileGraphic
                 };
             else if (kv.Length == 2 && k is "เข้ม" or "threshold" && int.TryParse(v, out var t)) o = o with { Threshold = Math.Clamp(t, 1, 254) };
             else if (kv.Length == 2 && k is "หนา" or "thicken" && int.TryParse(v, out var n)) o = o with { Thicken = Math.Clamp(n, 0, 5) };
+            else if (kv.Length == 2 && k is "ลบจุด" or "speck" && int.TryParse(v, out var sp)) o = o with { MinSpeck = Math.Clamp(sp, 0, 50) };
+            else if (kv.Length == 2 && k is "กว้าง" or "cells" && int.TryParse(v, out var wc)) o = o with { Cells = Math.Clamp(wc, 2, 200) };
+            else if (kv.Length == 2 && k is "สูง" or "lines" && int.TryParse(v, out var hl)) o = o with { Lines = Math.Clamp(hl, 1, 200) };
+            else if (kv.Length == 1 && k is "กลาง" or "center" or "centre") o = o with { Center = true };
+            else if (kv.Length == 1 && k is "หน้าใหม่" or "newpage") o = o with { NewPage = true };
             else break;
             words.RemoveAt(0);
         }
@@ -103,6 +119,11 @@ public static class TactileGraphic
         if (o.Threshold is int t) w.Add("เข้ม=" + t);
         if (o.Thicken > 0) w.Add("หนา=" + o.Thicken);
         if (o.Invert) w.Add("กลับสี");
+        if (o.MinSpeck != 2) w.Add("ลบจุด=" + o.MinSpeck);
+        if (o.Cells is int c) w.Add("กว้าง=" + c);
+        if (o.Lines is int l) w.Add("สูง=" + l);
+        if (o.Center) w.Add("กลาง");
+        if (o.NewPage) w.Add("หน้าใหม่");
         return string.Join(" ", w);
     }
 

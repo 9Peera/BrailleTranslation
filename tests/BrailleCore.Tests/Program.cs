@@ -599,6 +599,7 @@ BookTests.Run(t, seg);
 TableNoteTests.Run(t, seg);
 TeamBatchTests.Run(t);
 AsSeenTests.Run(t, seg);
+PictureTests.Run(t, seg);
 
 return t.Summary();
 

@@ -10,6 +10,8 @@ public sealed record PrintPageMark(int At, string Label, bool Header = false)
 {
     /// <summary>A tactile graphic ([[ภาพนูน …]]): its caption lines, then its rows of braille cells.</summary>
     public IReadOnlyList<string>? Graphic { get; init; }
+    /// <summary>A graphic that starts on a new braille page (the engine puts a page break before it).</summary>
+    public bool BreakBefore { get; init; }
     /// <summary>How many of <see cref="Graphic"/>'s lines are the caption.</summary>
     public int CaptionLines { get; init; }
     /// <summary>[[หน้าใหม่]] / [[เล่มใหม่]]: the text after it starts a new braille page / volume.</summary>
@@ -325,11 +327,13 @@ public sealed partial class LineFormatter
     private BrailleLine InsertGraphic(List<BrailleLine> lines, BrailleLine line, PrintPageMark g)
     {
         int keepIndent = IsLineEmpty(line) ? line.Length : _runover;
-        if (IsLineEmpty(line)) lines.Remove(line);
+        var carried = BreakKind.None;   // a page or volume break just before the graphic: its first line starts the page
+        if (IsLineEmpty(line)) { carried = line.BreakBefore; lines.Remove(line); }
         int group = ++_graphics;
         for (int i = 0; i < g.Graphic!.Count; i++)
         {
-            var l = new BrailleLine { Fixed = true, GraphicGroup = group, IsTable = g.IsTable, PrintPage = _printLabel, Header = _header, Paragraph = _para };
+            var l = new BrailleLine { Fixed = true, GraphicGroup = group, IsTable = g.IsTable, PrintPage = _printLabel, Header = _header, Paragraph = _para,
+                BreakBefore = i == 0 ? carried : BreakKind.None };
             var row = g.Graphic[i];
             if (i < g.CaptionLines) l.Cells.Append(row);
             else l.Cells.Append(row.Length > _p.CellsPerLine ? row[.._p.CellsPerLine] : row);

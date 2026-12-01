@@ -476,7 +476,10 @@ public sealed class CoreService : IDisposable
             t["header"]?.GetValue<bool>() ?? true)).ToList();
         var notes = (p["notes"] as JsonArray)?.OfType<JsonObject>()
             .Select(n => (n["at"]!.GetValue<int>(), n["text"]?.GetValue<string>() ?? "")).ToList();
-        var r = engine.Translate(text, Rules(p, engine.Profile.Table), styles, tables, notes);
+        // Word pictures: {at, path?, options?, caption?} — a tactile graphic, or only its description when path is null
+        var graphics = (p["graphics"] as JsonArray)?.OfType<JsonObject>()
+            .Select(g => new GraphicRegion(g["at"]!.GetValue<int>(), g["path"]?.GetValue<string>(), g["options"]?.GetValue<string>(), g["caption"]?.GetValue<string>())).ToList();
+        var r = engine.Translate(text, Rules(p, engine.Profile.Table), styles, tables, notes, graphics);
         if (Bool(p, "recordUses", true)) _userRules?.RecordUses(r.AppliedRuleIds.Where(id => id > 0));
 
         var checks = Proofing.Check(r, engine.Profile);

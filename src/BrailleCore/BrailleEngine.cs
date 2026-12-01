@@ -77,7 +77,8 @@ public sealed class BrailleEngine
     /// <param name="tables">Tables the program found in <paramref name="text"/> (Word); Markdown pipe tables are found here.</param>
     /// <param name="notes">Footnotes the program found: offset of the reference in <paramref name="text"/> and the note.</param>
     public TranslationResult Translate(string text, RuleSet? rules = null, IReadOnlyList<ParagraphStyle>? styles = null,
-        IReadOnlyList<TableRegion>? tables = null, IReadOnlyList<(int At, string Text)>? notes = null)
+        IReadOnlyList<TableRegion>? tables = null, IReadOnlyList<(int At, string Text)>? notes = null,
+        IReadOnlyList<GraphicRegion>? graphics = null)
     {
         // Tables become [[ตาราง n]] markers of the same length (positions keep), laid out after translation.
         var (tabled, tableData) = Tables.Extract(text, tables);
@@ -138,6 +139,15 @@ public sealed class BrailleEngine
             : m.Label.StartsWith(GraphicMarkPrefix, StringComparison.Ordinal)
             ? GraphicMark(NormPos(m.Pos), m.Label[GraphicMarkPrefix.Length..])
             : new PrintPageMark(NormPos(m.Pos), m.Label, m.Header)).Where(m => m is not null).Select(m => m!).ToList();
+        // pictures the program found (Word): a tactile graphic or its description where the picture is
+        foreach (var g in graphics ?? Array.Empty<GraphicRegion>())
+        {
+            int n = Array.FindIndex(map, i => i >= g.At);
+            printMarks.AddRange(GraphicMarks(n < 0 ? norm.Text.Length : n, g.Path, g.Options ?? "", g.Caption ?? ""));
+        }
+        // a graphic that starts a new page: the break first
+        printMarks = printMarks.SelectMany(m => m.Graphic is not null && m.BreakBefore
+            ? new[] { new PrintPageMark(m.At, "", false) { Break = BreakKind.Page }, m } : new[] { m }).ToList();
         // footnotes the program found (Word): the reference's place in the original text → normalized text
         foreach (var (at, note) in notes ?? Array.Empty<(int, string)>())
         {
@@ -163,14 +173,40 @@ public sealed class BrailleEngine
         else { int sp = spec.IndexOf(' '); path = sp < 0 ? spec : spec[..sp]; caption = sp < 0 ? "" : spec[(sp + 1)..].Trim(); }
         if (!File.Exists(path)) throw new ArgumentException($"[[ภาพนูน …]]: ไม่พบไฟล์ภาพ {path} (ใช้ชื่อไฟล์แบบเต็ม ถ้ามีช่องว่างให้ใส่ในเครื่องหมายคำพูด)");
         var (options, rest) = Graphics.TactileGraphic.ParseOptions(caption);
-        caption = rest;
+        return GraphicBlock(at, path, options, rest);
+    }
+
+    /// <summary>A picture of the document: its tactile graphic (with the caption above it), or only the caption
+    /// when <paramref name="path"/> is null (the picture described in words).</summary>
+    private IEnumerable<PrintPageMark> GraphicMarks(int at, string? path, string optionText, string caption)
+    {
+        var (options, rest) = Graphics.TactileGraphic.ParseOptions(optionText);
+        if (rest.Length > 0) caption = (rest + " " + caption).Trim();
+        if (path is not null && !File.Exists(path)) path = null;   // the picture could not be read: its description stays
+        if (path is null && caption.Trim().Length == 0) yield break;
+        yield return GraphicBlock(at, path, options, caption.Trim());
+    }
+
+    private PrintPageMark GraphicBlock(int at, string? path, Graphics.TactileOptions options, string caption)
+    {
         var p = Profile;
         int width = p.CellsPerLine - p.MarginLeft - p.MarginRight;
         int height = p.LinesPerPage - p.MarginTop - p.MarginBottom
             - (p.PageNumbers != PageNumberPosition.None || p.PrintPages != PrintPagePosition.None || p.RunningHead is not null ? 1 : 0);
         var cap = caption.Length == 0 ? new List<string>() : HeaderLines(caption, width);
-        var rows = Graphics.TactileGraphic.ToCells(Graphics.GrayImage.Load(path), options, width, Math.Max(3, height - cap.Count));
-        return new PrintPageMark(at, "", false) { Graphic = cap.Concat(rows).ToList(), CaptionLines = cap.Count };
+        var rows = new List<string>();
+        if (path is not null)
+        {
+            int cells = Math.Min(width, options.Cells ?? width);
+            int lines = Math.Max(3, Math.Min(height - cap.Count, options.Lines ?? height));
+            rows = Graphics.TactileGraphic.ToCells(Graphics.GrayImage.Load(path), options, cells, lines);
+            if (options.Center && rows.Count > 0)
+            {
+                int used = rows.Max(r => r.Length), pad = Math.Max(0, (width - used) / 2);
+                rows = rows.Select(r => r.Length == 0 ? r : new string(BrailleCells.Blank, pad) + r).ToList();
+            }
+        }
+        return new PrintPageMark(at, "", false) { Graphic = cap.Concat(rows).ToList(), CaptionLines = cap.Count, BreakBefore = options.NewPage };
     }
 
     /// <summary>[[ตาราง n]]: the table in braille, as wide as the text area, kept on a page when it fits.</summary>
@@ -359,3 +395,7 @@ public sealed class BrailleEngine
     /// <summary>Plain liblouis output for a single word (used to check whether a correction is still needed).</summary>
     public string TranslateWordRaw(string word) => Louis.Translate(TableList, word).Cells;
 }
+
+/// <summary>A picture found in the document by the program (Word): where it is in the text, the picture file
+/// (null = describe it in words only), its options (the [[ภาพนูน …]] words) and the caption above it.</summary>
+public sealed record GraphicRegion(int At, string? Path, string? Options, string? Caption);
