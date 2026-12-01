@@ -73,6 +73,8 @@ namespace ThaiBraille.WordAddin.Logic
         // ตามที่เห็น (default): the preview, files and ink print are the text area at the top left, every page full;
         // the page margins are added when embossing. Off: the margins are inside every page and file (as before).
         public bool MarginsAtPrint = true;
+        // pictures in Word documents that have no settings of their own: Tactile (default) | Describe | Skip (as before)
+        public string Pictures = "Tactile";
         public string LastUpdateCheck = "";          // yyyy-MM-dd            // check OCR models/prompt/server model once a day
         public static readonly string[] OcrEngines = { "auto", "typhoon", "tesseract", "none" };
         public static readonly string[] OcrEngineNames = { "อัตโนมัติ (Typhoon ถ้าตั้งค่าไว้ ไม่เช่นนั้น Tesseract)", "Typhoon OCR", "Tesseract (ออฟไลน์)", "ไม่ใช้ OCR" };
@@ -138,7 +140,7 @@ namespace ThaiBraille.WordAddin.Logic
                 ["Book"] = (Book ?? new BookSettings()).Serialize(), ["UseWordStyles"] = UseWordStyles ? "1" : "0",
                 ["TeamFolder"] = TeamFolder ?? "", ["TeamApprover"] = TeamApprover ? "1" : "0",
                 ["AutoUpdate"] = AutoUpdate ? "1" : "0", ["LastUpdateCheck"] = LastUpdateCheck ?? "",
-                ["MarginsAtPrint"] = MarginsAtPrint ? "1" : "0",
+                ["MarginsAtPrint"] = MarginsAtPrint ? "1" : "0", ["Pictures"] = Pictures ?? "Tactile",
             };
         }
 
@@ -178,6 +180,7 @@ namespace ThaiBraille.WordAddin.Logic
             s.TeamApprover = Bool(d, "TeamApprover", false);
             s.AutoUpdate = Bool(d, "AutoUpdate", true);
             s.MarginsAtPrint = Bool(d, "MarginsAtPrint", true);
+            if (d.TryGetValue("Pictures", out v) && WordPictures.DefaultModes.Contains(v)) s.Pictures = v;
             if (d.TryGetValue("LastUpdateCheck", out v)) s.LastUpdateCheck = v ?? "";
             if (d.TryGetValue("Format", out v) && Array.IndexOf(FormatModes, v) >= 0) s.Format = v;
             s.CollapseSpaces = Bool(d, "CollapseSpaces", true); s.TidyPunctuation = Bool(d, "TidyPunctuation", true);

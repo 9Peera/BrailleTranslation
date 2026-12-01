@@ -45,7 +45,8 @@ namespace ThaiBraille.WordAddin
                 Title = (string)doc.Name, WholeDocument = e <= s,
             };
             try { snap.Folder = (string)doc.Path; } catch { }
-            if (snap.Text.Trim().Length == 0) throw new InvalidOperationException("ไม่มีข้อความให้แปล");
+            try { snap.Graphics = WordGraphics((object)doc, (object)range, snap); } catch { snap.Graphics = null; }
+            if (snap.Text.Trim().Length == 0 && snap.Graphics == null) throw new InvalidOperationException("ไม่มีข้อความให้แปล");
             if (Settings.UseWordStyles)
                 try { snap.Styles = ParagraphStyles(doc, range, snap); } catch { snap.Styles = null; }
             try { snap.Tables = WordTables(range, snap); } catch { snap.Tables = null; }
@@ -237,6 +238,223 @@ namespace ThaiBraille.WordAddin
             }));
         }
 
+        // ---------------------------------------------------------------- pictures in the document (ภาพนูนจากรูปภาพใน Word)
+
+        /// <summary>A picture of the document: where it is, its picture data and the Word object.</summary>
+        public sealed class WordPicture
+        {
+            public int Start;            // the picture (inline) or the start of its anchor paragraph (floating)
+            public OpcPicture Picture;   // bytes and alt text from Word's XML
+            public object Shape;         // InlineShape or Shape (late-bound)
+            public bool Inline;
+        }
+
+        /// <summary>Pictures in a range, in document order: inline pictures, and floating pictures anchored in it.</summary>
+        private static List<WordPicture> FindPictures(object rangeObj)
+        {
+            dynamic range = rangeObj;
+            var list = new List<WordPicture>();
+            foreach (dynamic s in range.InlineShapes)
+            {
+                try
+                {
+                    int type = (int)s.Type;
+                    if (type != 3 && type != 4) continue;                    // wdInlineShapePicture, wdInlineShapeLinkedPicture
+                    var pics = WordPictures.Parse((string)s.Range.WordOpenXML);
+                    if (pics.Count > 0) list.Add(new WordPicture { Start = (int)s.Range.Start, Picture = pics[0], Shape = s, Inline = true });
+                }
+                catch { }
+            }
+            dynamic shapes = null;
+            try { shapes = range.ShapeRange; } catch { }
+            if (shapes != null)
+                foreach (dynamic s in shapes)
+                {
+                    try
+                    {
+                        int type = (int)s.Type;
+                        if (type != 13 && type != 11) continue;              // msoPicture, msoLinkedPicture
+                        dynamic anchor = s.Anchor;
+                        var pics = WordPictures.Parse((string)anchor.Paragraphs[1].Range.WordOpenXML);
+                        string name = (string)s.Name;
+                        var pic = pics.FirstOrDefault(p => !p.Inline && p.Name == name) ?? pics.FirstOrDefault(p => !p.Inline);
+                        if (pic != null) list.Add(new WordPicture { Start = (int)anchor.Paragraphs[1].Range.Start, Picture = pic, Shape = s, Inline = false });
+                    }
+                    catch { }
+                }
+            return list.OrderBy(p => p.Start).ToList();
+        }
+
+        /// <summary>The picture's alt text in Word now (description, else title).</summary>
+        private static string AltTextOf(WordPicture p)
+        {
+            try
+            {
+                dynamic s = p.Shape;
+                var a = ((string)s.AlternativeText ?? "").Trim();
+                if (a.Length == 0) try { a = ((string)s.Title ?? "").Trim(); } catch { }
+                if (a.Length > 0) return a;
+            }
+            catch { }
+            return p.Picture.AltText;
+        }
+
+        /// <summary>The picture as a file the translator reads (PNG or BMP), kept by its content; null when it cannot be read.</summary>
+        private static string PictureFile(OpcPicture p)
+        {
+            try
+            {
+                var target = Path.Combine(TactileLogic.GraphicsFolder(), "word-" + p.Hash + (p.Extension == ".bmp" ? ".bmp" : ".png"));
+                if (File.Exists(target)) return target;
+                if (WordPictures.ReadableAsIs(p)) { File.WriteAllBytes(target, p.Bytes); return target; }
+                // JPEG, GIF, TIFF, EMF/WMF drawings: drawn on white paper and kept as PNG
+                using (var ms = new MemoryStream(p.Bytes))
+                using (var img = System.Drawing.Image.FromStream(ms))
+                {
+                    double scale = Math.Min(1.0, 2000.0 / Math.Max(1, Math.Max(img.Width, img.Height)));
+                    int w = Math.Max(1, (int)(img.Width * scale)), h = Math.Max(1, (int)(img.Height * scale));
+                    using (var bmp = new System.Drawing.Bitmap(w, h))
+                    {
+                        using (var g = System.Drawing.Graphics.FromImage(bmp))
+                        {
+                            g.Clear(System.Drawing.Color.White);
+                            g.DrawImage(img, 0, 0, w, h);
+                        }
+                        bmp.Save(target, System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                }
+                return target;
+            }
+            catch { return null; }
+        }
+
+        private static Dictionary<string, PictureSetting> LoadPictureSettings(object docObj)
+        {
+            dynamic doc = docObj;
+            try
+            {
+                foreach (dynamic v in doc.Variables)
+                    if ((string)v.Name == WordPictures.Variable) return WordPictures.ParseSettings((string)v.Value);
+            }
+            catch { }
+            return new Dictionary<string, PictureSetting>();
+        }
+
+        private static void SavePictureSettings(object docObj, Dictionary<string, PictureSetting> map)
+        {
+            dynamic doc = docObj;
+            try { doc.Variables[WordPictures.Variable].Delete(); } catch { }
+            if (map.Count > 0) doc.Variables.Add(WordPictures.Variable, WordPictures.SerializeSettings(map));
+        }
+
+        /// <summary>Pictures for the translator: a tactile graphic or a description where each picture is.</summary>
+        private List<Dictionary<string, object>> WordGraphics(object doc, object range, SourceSnapshot snap)
+        {
+            List<WordPicture> pics = FindPictures(range);
+            if (pics.Count == 0) return null;
+            var map = LoadPictureSettings(doc);
+            var list = new List<Dictionary<string, object>>();
+            foreach (var p in pics)
+            {
+                int at = p.Start - snap.BaseStart;
+                if (at < 0 || at > snap.Text.Length) continue;
+                var s = WordPictures.SettingFor(map, p.Picture.Hash, Settings.Pictures);
+                if (s.Mode == PictureSetting.Skip) continue;
+                var region = WordPictures.Region(at, s.Mode == PictureSetting.Tactile ? PictureFile(p.Picture) : null, s, AltTextOf(p));
+                if (region != null) list.Add(region);
+            }
+            return list.Count == 0 ? null : list;
+        }
+
+        /// <summary>The picture selected in Word, if any (index in <paramref name="pics"/>).</summary>
+        private int SelectedPicture(List<WordPicture> pics)
+        {
+            try
+            {
+                dynamic sel = _app.Selection;
+                int type = (int)sel.Type;
+                if (type == 7)   // wdSelectionInlineShape
+                {
+                    int start = (int)sel.Range.Start;
+                    return pics.FindIndex(p => p.Inline && p.Start == start);
+                }
+                if (type == 8)   // wdSelectionShape
+                {
+                    string name = (string)sel.ShapeRange[1].Name;
+                    return pics.FindIndex(p => !p.Inline && (string)((dynamic)p.Shape).Name == name);
+                }
+            }
+            catch { }
+            return -1;
+        }
+
+        /// <summary>"ภาพนูน › รูปภาพในเอกสาร": the selected picture straight away, otherwise the list of pictures.</summary>
+        public void FormatPictures()
+        {
+            object doc;
+            try { doc = (object)_app.ActiveDocument; } catch { throw new InvalidOperationException("ยังไม่มีเอกสารที่เปิดอยู่"); }
+            List<WordPicture> pics = FindPictures((object)((dynamic)doc).Content);
+            if (pics.Count == 0)
+            {
+                MessageBox.Show(Owner(), "เอกสารนี้ยังไม่มีรูปภาพ
+
+แทรกรูปด้วย Word (แทรก › รูปภาพ) แล้วกลับมาที่นี่ " +
+                    "หรือใช้ ภาพนูน › จากไฟล์ภาพ เพื่อแทรกภาพนูนโดยไม่แสดงรูปในเอกสาร", Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            int selected = SelectedPicture(pics);
+            if (selected >= 0) { FormatPicture(doc, pics, selected); return; }
+            Func<List<string>> rows = () =>
+            {
+                var map = LoadPictureSettings(doc);
+                return pics.Select((p, i) => WordPictures.Describe(i + 1, WordPictures.SettingFor(map, p.Picture.Hash, Settings.Pictures),
+                    AltTextOf(p), map.ContainsKey(p.Picture.Hash))).ToList();
+            };
+            int d = Array.IndexOf(WordPictures.DefaultModes, Settings.Pictures);
+            var note = "ภาพที่ยังไม่ได้จัดรูปแบบ: " + WordPictures.DefaultModeNames[Math.Max(0, d)] + " (เปลี่ยนได้ในหน้าตั้งค่า)";
+            using (var f = new PicturesForm(this, rows, i => FormatPicture(doc, pics, i), i => GoToPicture(pics[i]), i => ApplyToAll(doc, pics, i), note))
+                f.ShowDialog(Owner());
+        }
+
+        private void FormatPicture(object doc, List<WordPicture> pics, int i)
+        {
+            var p = pics[i];
+            var map = LoadPictureSettings(doc);
+            var hash = p.Picture.Hash;
+            var setting = WordPictures.SettingFor(map, hash, Settings.Pictures);
+            var alt = AltTextOf(p);
+            var name = "ภาพที่ " + (i + 1) + (alt.Length > 0 ? " (" + (alt.Length > 40 ? alt.Substring(0, 40) + "…" : alt) + ")" : "");
+            Func<PictureSetting, string, bool> save = (s, newAlt) =>
+            {
+                // the description goes back to Word as the picture's alt text (useful for screen readers too)
+                if (newAlt != alt) try { ((dynamic)p.Shape).AlternativeText = newAlt; } catch { s.Caption = newAlt; }
+                var now = LoadPictureSettings(doc);
+                now[hash] = s;
+                SavePictureSettings(doc, now);
+                Status("จัดรูปแบบภาพนูนแล้ว: " + name);
+                return true;
+            };
+            using (var f = new TactileForm(this, PictureFile(p.Picture), name, setting, alt, save)) f.ShowDialog(Owner());
+        }
+
+        private void GoToPicture(WordPicture p)
+        {
+            try { ((dynamic)p.Shape).Select(); } catch { }
+            try { _app.ActiveWindow.ScrollIntoView(_app.Selection.Range); } catch { }
+        }
+
+        private void ApplyToAll(object doc, List<WordPicture> pics, int i)
+        {
+            var map = LoadPictureSettings(doc);
+            var from = WordPictures.SettingFor(map, pics[i].Picture.Hash, Settings.Pictures);
+            if (MessageBox.Show(Owner(), string.Format("ใช้การจัดรูปแบบของภาพที่ {0} กับทุกภาพในเอกสาร ({1} ภาพ)?
+คำอธิบายภาพของแต่ละภาพยังเป็นของภาพนั้น",
+                    i + 1, pics.Count), Caption, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            foreach (var p in pics)
+                map[p.Picture.Hash] = new PictureSetting { Mode = from.Mode, Options = from.Options, Caption = null };
+            SavePictureSettings(doc, map);
+        }
+
         /// <summary>"แจ้งปัญหา" from the ribbon: the selected text (if any) is attached with its braille.</summary>
         public void ReportProblem()
         {
@@ -359,6 +577,9 @@ namespace ThaiBraille.WordAddin
             check(TactileLogic.Brf(new[] { "⠁⠃", "⠿" }, 1) == "AB\r\n\f=\r\n"
                 && TactileLogic.Marker(@"C:\My Pics\a.png", "แบบ=เส้น", "แผนที่") == "[[ภาพนูน \"C:\\My Pics\\a.png\" แบบ=เส้น แผนที่]]"
                 && TactileLogic.Options("Areas", 100, 1, true) == "แบบ=พื้นที่ เข้ม=100 หนา=1 กลับสี", "tactile graphics: BRF, marker, options");
+            var picSetting = WordPictures.ParseSettings(WordPictures.SerializeSettings(new Dictionary<string, PictureSetting> { { "h", new PictureSetting { Options = "กว้าง=20 กลาง" } } }));
+            check(picSetting["h"].Options == "กว้าง=20 กลาง" && (string)WordPictures.Region(3, null, new PictureSetting { Mode = PictureSetting.Describe }, "แผนที่")["caption"] == "ภาพ: แผนที่"
+                && WordPictures.Parse("").Count == 0, "pictures in Word: settings kept in the document, described or as tactile graphics");
             // flexible layout: A4 holds 32 × 28; a 30-cell text left/right, a top margin moved up gives the room to the bottom
             var a4 = Embossers.FilePapers.First(x => x.Id == "a4");
             var fl = PageFit.Compute(a4, 30, 0, "Left", "Paper", 0, 0);

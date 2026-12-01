@@ -69,6 +69,50 @@ namespace ThaiBraille.WordAddin.Logic
             return string.Join(" ", w);
         }
 
+        /// <summary>The words of a [[ภาพนูน …]] marker as fields (the same words as TactileGraphic.ParseOptions).</summary>
+        public sealed class MarkerOptions
+        {
+            public string Mode = "Auto";
+            public int? Threshold, Cells, Lines;
+            public int Thicken, Speck = 2;
+            public bool Invert, Center, NewPage;
+
+            public static MarkerOptions Parse(string words)
+            {
+                var o = new MarkerOptions();
+                foreach (var w in (words ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var kv = w.Split(new[] { '=' }, 2);
+                    string k = kv[0].ToLowerInvariant(), v = kv.Length > 1 ? kv[1] : "";
+                    int n;
+                    bool num = int.TryParse(v, out n);
+                    if (k == "แบบ" || k == "mode") o.Mode = v == "เส้น" || v == "lines" ? "Lines" : v == "พื้นที่" || v == "areas" ? "Areas" : "Auto";
+                    else if ((k == "เข้ม" || k == "threshold") && num) o.Threshold = Math.Max(1, Math.Min(254, n));
+                    else if ((k == "หนา" || k == "thicken") && num) o.Thicken = Math.Max(0, Math.Min(5, n));
+                    else if ((k == "ลบจุด" || k == "speck") && num) o.Speck = Math.Max(0, Math.Min(50, n));
+                    else if ((k == "กว้าง" || k == "cells") && num) o.Cells = Math.Max(2, Math.Min(200, n));
+                    else if ((k == "สูง" || k == "lines") && num) o.Lines = Math.Max(1, Math.Min(200, n));
+                    else if (k == "กลับสี" || k == "invert") o.Invert = true;
+                    else if (k == "กลาง" || k == "center") o.Center = true;
+                    else if (k == "หน้าใหม่" || k == "newpage") o.NewPage = true;
+                }
+                return o;
+            }
+
+            public string Format()
+            {
+                var w = new List<string>();
+                var mode = Options(Mode, Threshold, Thicken, Invert);
+                if (mode.Length > 0) w.Add(mode);
+                if (Speck != 2) w.Add("ลบจุด=" + Speck);
+                if (Cells.HasValue) w.Add("กว้าง=" + Cells.Value);
+                if (Lines.HasValue) w.Add("สูง=" + Lines.Value);
+                if (Center) w.Add("กลาง");
+                if (NewPage) w.Add("หน้าใหม่");
+                return string.Join(" ", w);
+            }
+        }
+
         /// <summary>Folder for pictures converted for documents (JPEG/GIF/TIFF → PNG the translator reads).</summary>
         public static string GraphicsFolder()
         {

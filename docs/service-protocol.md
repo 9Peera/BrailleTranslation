@@ -17,7 +17,7 @@
 | --- | --- | --- |
 | `info` | – | `protocol`, `version`, `liblouis`, `widechar`, `tables`, `words`, `userRules` |
 | `segment` | `text`, `profile?`, `docRules?`, `useUserRules?` | `segments[]` (`start`, `length`, `text`, `kind`, `flags`, `ruleId`, `replacement`), `joined` |
-| `translate` | `text`, `profile?`, `styles?`, `docRules?`, `useUserRules?`, `outputs?` (`unicode`/`brf`/`pef`), `title?`, `recordUses?` | `pages[]` → `lines[]` (`cells`, `spans[]`: `cell`, `cells`, `start`, `length`, `flags`, `ruleId`; `pageNumber`), `review[]`, `appliedRuleIds`, `stats`, `unicode`/`brf`/`pef` |
+| `translate` | `text`, `profile?`, `styles?`, `docRules?`, `useUserRules?`, `outputs?` (`unicode`/`brf`/`pef`), `title?`, `recordUses?`, `tables?`, `notes?` (`at`, `text`), `graphics?` (`at`, `path?`, `options?`, `caption?`: รูปภาพในเอกสารเป็นภาพนูน หรือเฉพาะคำอธิบายเมื่อไม่มี `path`) | `pages[]` → `lines[]` (`cells`, `spans[]`: `cell`, `cells`, `start`, `length`, `flags`, `ruleId`; `pageNumber`), `review[]`, `appliedRuleIds`, `stats`, `unicode`/`brf`/`pef` |
 | `rules.add` | `word` + (`dots` \| `cells` \| `text`), `table?`, `scope?` (`User`/`Organization`), `note?`, `by?` | กฎที่บันทึก (ใช้ได้ทันทีทุกขอบเขต) |
 | `rules.list` | `includeDisabled?` | กฎทั้งหมด |
 | `rules.disable` / `rules.approve` | `id` | กฎหลังเปลี่ยนสถานะ |

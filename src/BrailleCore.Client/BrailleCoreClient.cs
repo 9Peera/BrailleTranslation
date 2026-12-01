@@ -287,7 +287,7 @@ namespace ThaiBraille.Client
         public TranslateResult Translate(string text, BrailleProfileOptions profile = null,
             IEnumerable<Dictionary<string, object>> docRules = null, IEnumerable<string> outputs = null, string title = null,
             IEnumerable<string> styles = null, IEnumerable<Dictionary<string, object>> tables = null,
-            IEnumerable<Dictionary<string, object>> notes = null)
+            IEnumerable<Dictionary<string, object>> notes = null, IEnumerable<Dictionary<string, object>> graphics = null)
         {
             var p = new Dictionary<string, object> { { "text", text }, { "profile", (profile ?? new BrailleProfileOptions()).ToJson() } };
             if (docRules != null) p["docRules"] = docRules.Cast<object>().ToList();
@@ -298,6 +298,8 @@ namespace ThaiBraille.Client
             // Word tables {start, length, header, rows: [[[start, length]…]…]} and footnotes {at, text}
             if (tables != null) p["tables"] = tables.Cast<object>().ToList();
             if (notes != null) p["notes"] = notes.Cast<object>().ToList();
+            // Word pictures {at, path?, options?, caption?}: a tactile graphic, or its description when there is no path
+            if (graphics != null) p["graphics"] = graphics.Cast<object>().ToList();
             var r = (Dictionary<string, object>)Call("translate", p);
             var res = new TranslateResult();
             foreach (Dictionary<string, object> pg in (List<object>)r["pages"])

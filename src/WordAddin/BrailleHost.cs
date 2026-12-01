@@ -24,6 +24,7 @@ namespace ThaiBraille.WordAddin
         public List<string> Styles;      // Word: paragraph style per line (heading/list/quote), or null
         public List<Dictionary<string, object>> Tables;   // Word tables (cell offsets in Text)
         public List<Dictionary<string, object>> Notes;    // Word footnotes and endnotes {at, text}
+        public List<Dictionary<string, object>> Graphics; // Word pictures {at, path?, options?, caption?}
     }
 
     public sealed class Win32Window : IWin32Window
@@ -126,7 +127,7 @@ namespace ThaiBraille.WordAddin
                     if (string.IsNullOrWhiteSpace(book.Title)) book.Title = DocumentTitle(snap) ?? "";
                     profile.Book = book.ToJson();
                 }
-                return WithService(c => c.Translate(snap.Text, profile, rules, new[] { "brf", "pef", "unicode" }, snap.Title, snap.Styles, snap.Tables, snap.Notes));
+                return WithService(c => c.Translate(snap.Text, profile, rules, new[] { "brf", "pef", "unicode" }, snap.Title, snap.Styles, snap.Tables, snap.Notes, snap.Graphics));
             }
             finally { Cursor.Current = old; Status(""); }
         }
