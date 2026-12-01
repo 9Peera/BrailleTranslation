@@ -15,7 +15,7 @@ namespace ThaiBraille.WordAddin.UI
         private readonly TextBox _word = new TextBox();
         private readonly RadioButton _braille = new RadioButton { Text = "อักษรเบรลล์ที่ถูกต้อง (&B)", Checked = true, AutoSize = true };
         private readonly RadioButton _text = new RadioButton { Text = "คำที่ถูกต้อง (ใช้ | แบ่งคำ เช่น ถูก|วาง) (&T)", AutoSize = true };
-        private readonly CheckBox _sixKey = new CheckBox { Text = "พิมพ์แบบหกปุ่ม F D S J K L (&K)", Checked = true, AutoSize = true };
+        private readonly CheckBox _sixKey = new CheckBox { Text = "พิมพ์แบบ 6 จุด F D S J K L (&K)", Checked = true, AutoSize = true };
         private readonly TextBox _value = new TextBox();
         private readonly Label _cells = new Label { AutoSize = true, Font = new Font(InkRtf.BrailleFont, 20f) };
         private readonly ComboBox _scope = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };

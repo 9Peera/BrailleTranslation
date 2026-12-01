@@ -21,7 +21,7 @@ namespace ThaiBraille.WordAddin.UI
         private readonly TextBox _text = new TextBox();
         private readonly TextBox _print = new TextBox();
         private readonly TextBox _where = new TextBox();
-        private readonly CheckBox _sixKey = new CheckBox { Text = "พิมพ์ 6 ปุ่ม F D S J K L (&6)", AutoSize = true, Checked = true };
+        private readonly CheckBox _sixKey = new CheckBox { Text = "พิมพ์ 6 จุด F D S J K L (&6)", AutoSize = true, Checked = true };
         private readonly HashSet<int> _held = new HashSet<int>();
         private int _chord;
         private string _path;

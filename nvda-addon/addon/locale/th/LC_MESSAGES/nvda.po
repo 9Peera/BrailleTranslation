@@ -127,7 +127,7 @@ msgid "Enter one word to correct"
 msgstr "ใส่คำที่จะแก้ 1 คำ"
 
 msgid "Type the braille with F D S J K L first"
-msgstr "พิมพ์อักษรเบรลล์ด้วยปุ่ม F D S J K L ก่อน"
+msgstr "พิมพ์อักษรเบรลล์ 6 จุด (F D S J K L) ก่อน"
 
 msgid "&Paper type"
 msgstr "ชนิดกระดาษ (&P)"
