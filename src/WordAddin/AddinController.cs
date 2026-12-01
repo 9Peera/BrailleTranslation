@@ -396,9 +396,7 @@ namespace ThaiBraille.WordAddin
             List<WordPicture> pics = FindPictures((object)((dynamic)doc).Content);
             if (pics.Count == 0)
             {
-                MessageBox.Show(Owner(), "เอกสารนี้ยังไม่มีรูปภาพ
-
-แทรกรูปด้วย Word (แทรก › รูปภาพ) แล้วกลับมาที่นี่ " +
+                MessageBox.Show(Owner(), "เอกสารนี้ยังไม่มีรูปภาพ\n\nแทรกรูปด้วย Word (แทรก › รูปภาพ) แล้วกลับมาที่นี่ " +
                     "หรือใช้ ภาพนูน › จากไฟล์ภาพ เพื่อแทรกภาพนูนโดยไม่แสดงรูปในเอกสาร", Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -447,8 +445,7 @@ namespace ThaiBraille.WordAddin
         {
             var map = LoadPictureSettings(doc);
             var from = WordPictures.SettingFor(map, pics[i].Picture.Hash, Settings.Pictures);
-            if (MessageBox.Show(Owner(), string.Format("ใช้การจัดรูปแบบของภาพที่ {0} กับทุกภาพในเอกสาร ({1} ภาพ)?
-คำอธิบายภาพของแต่ละภาพยังเป็นของภาพนั้น",
+            if (MessageBox.Show(Owner(), string.Format("ใช้การจัดรูปแบบของภาพที่ {0} กับทุกภาพในเอกสาร ({1} ภาพ)?\nคำอธิบายภาพของแต่ละภาพยังเป็นของภาพนั้น",
                     i + 1, pics.Count), Caption, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             foreach (var p in pics)
                 map[p.Picture.Hash] = new PictureSetting { Mode = from.Mode, Options = from.Options, Caption = null };
