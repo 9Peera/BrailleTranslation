@@ -278,8 +278,8 @@
 
 **ติดตั้งหลายเครื่องด้วย MSI** (ผู้ดูแลระบบ)
 
-- ติดตั้ง: `msiexec /i ThaiBrailleStudio-0.2.0.msi /qn`
-- ถอน: `msiexec /x ThaiBrailleStudio-0.2.0.msi /qn`
+- ติดตั้ง: `msiexec /i ThaiBrailleStudio-0.3.0.msi /qn`
+- ถอน: `msiexec /x ThaiBrailleStudio-0.3.0.msi /qn`
 - ส่งผ่าน Group Policy, Intune หรือเครื่องมือแจกซอฟต์แวร์อื่นได้ ติดตั้งให้ทุกผู้ใช้ใน Program Files
 
 **ตั้งค่าเครื่องในห้องเรียนให้เหมือนกัน**: ตั้งเครื่องแรกให้เรียบร้อย สำรองเป็น `ห้องเรียน.tbsbackup`

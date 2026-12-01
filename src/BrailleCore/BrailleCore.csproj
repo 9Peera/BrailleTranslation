@@ -6,7 +6,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>ThaiBraille.Core</RootNamespace>
     <AssemblyName>ThaiBraille.Core</AssemblyName>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Authors>Peera Pilarit</Authors>
     <Description>BrailleCore: Thai-aware braille translation engine (liblouis + layered Thai word segmentation).</Description>
   </PropertyGroup>

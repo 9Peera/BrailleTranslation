@@ -5,7 +5,7 @@
   as "install.ps1 -AllUsers" does (Word add-in, Studio, Notepad++ plugin, Start menu). Removing the MSI runs
   "install.ps1 -AllUsers -Uninstall" first. Windows "Apps" shows this MSI's own entry (-NoAppsEntry).
 
-  Build (Windows CI):  wix build installer/ThaiBrailleStudio.wxs -arch x64 -d Version=0.2.0 -d PackageDir=<package folder> -o ThaiBrailleStudio-0.2.0.msi
+  Build (Windows CI):  wix build installer/ThaiBrailleStudio.wxs -arch x64 -d Version=0.3.0 -d PackageDir=<package folder> -o ThaiBrailleStudio-0.3.0.msi
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="Thai Braille Studio" Manufacturer="Peera Pilarit" Version="$(var.Version)"
