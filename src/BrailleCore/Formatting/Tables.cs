@@ -184,18 +184,18 @@ public static class Tables
         foreach (var w0 in words)
         {
             var w = w0;
-            while (w.Length > width - indent)
-            {
-                // a word longer than the line: cut it
-                if (cur.Length > 0) { lines.Add(new string(BrailleCells.Blank, indent) + cur); cur.Clear(); indent = runover; }
-                int room = Math.Max(1, width - indent);
-                lines.Add(new string(BrailleCells.Blank, indent) + w[..room]);
-                w = w[room..]; indent = runover;
-            }
+            // the word does not fit after what is on the line: the line ends (the next one starts at the runover indent)
             if (cur.Length > 0 && indent + cur.Length + 1 + w.Length > width)
             {
                 lines.Add(new string(BrailleCells.Blank, indent) + cur);
                 cur.Clear(); indent = runover;
+            }
+            while (w.Length > width - indent)
+            {
+                // a word longer than a whole line: cut it
+                int room = Math.Max(1, width - indent);
+                lines.Add(new string(BrailleCells.Blank, indent) + w[..room]);
+                w = w[room..]; indent = runover;
             }
             if (cur.Length > 0) cur.Append(BrailleCells.Blank);
             cur.Append(w);

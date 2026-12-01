@@ -16,6 +16,7 @@ namespace ThaiBraille.Studio
     /// ThaiBrailleStudio.exe [file]                         open a text file (Notepad, "Send to", Start menu)
     /// ThaiBrailleStudio.exe --input f --mode m [options]   used by the Notepad++ plugin
     ///   --mode preview | correct | emboss | save-brf | save-pef | ink | settings | about | selftest
+    ///          batch [--input folder] | team | update | help | backup|restore [--input file.tbsbackup]
     ///   --title name   --source original-file-path   --word w   --owner hwnd   --result file
     /// In preview mode "goto START LENGTH" (UTF-16 offsets into the input text) is written to --result
     /// when the user presses Enter on a braille cell.
@@ -32,6 +33,9 @@ namespace ThaiBraille.Studio
             using (var host = new StudioHost(owner) { App = o.App })
             {
                 if (o.Mode != "selftest") host.UpdateOcrInBackground();
+                // once a week: a newer version on GitHub Releases? (offered while a window of this program is open)
+                if (o.Mode != "selftest" && o.Mode != "backup" && o.Mode != "restore" && o.Result == null)
+                    try { host.CheckForUpdatesInBackground(() => Form.ActiveForm ?? owner, 20000); } catch { }
                 try { return Run(host, o, owner); }
                 catch (Exception ex)
                 {
@@ -53,6 +57,19 @@ namespace ThaiBraille.Studio
                     host.ShowEditor(owner, o.Input != null && File.Exists(o.Input) ? Path.GetFullPath(o.Input) : null);
                     return 0;   // Notepad++, Notepad: book settings kept in the settings
                 case "selftest": Write(o.Result, SelfTest(host)); return 0;
+                case "batch":    // แปลและพิมพ์ทั้งโฟลเดอร์: files or a folder given, or chosen in the window
+                    host.ShowBatch(owner, o.Input != null ? new[] { Path.GetFullPath(o.Input) } : null);
+                    return 0;
+                case "team": host.ShowTeam(owner); return 0;
+                case "update": host.CheckForUpdates(owner); return 0;
+                case "help": host.ShowHelp(owner); return 0;
+                case "backup":
+                case "restore":
+                    // with --input: no questions (for setting up many computers: ThaiBrailleStudio.exe --mode restore --input lab.tbsbackup)
+                    if (o.Input == null) { host.ShowBackup(owner); return 0; }
+                    var said = o.Mode == "backup" ? host.BackupTo(Path.GetFullPath(o.Input)) : host.RestoreFrom(Path.GetFullPath(o.Input));
+                    if (o.Result != null) Write(o.Result, said); else MessageBox.Show(owner, said, BrailleHost.Caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return 0;
                 case "report":
                 {
                     // Notepad++ and the Start menu: --input holds the selected text (may be absent).
@@ -249,6 +266,37 @@ namespace ThaiBraille.Studio
             var testG = host.GraphicPage(new Dictionary<string, object> { { "test", true } });
             File.Delete(jpg);
             sb.AppendLine("ok  tactile graphic: " + cellsG.Lines.Count + " braille lines, " + pageG.Dots.Count + " dots, test page " + testG.Dots.Count + " dots");
+            // แปลทั้งโฟลเดอร์: two files into an output folder, the list kept for another day, a page range for reprinting
+            var bdir = Path.Combine(Path.GetTempPath(), "tbs-selftest-batch-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(bdir);
+            try
+            {
+                File.WriteAllText(Path.Combine(bdir, "หนึ่ง.txt"), "บทที่หนึ่ง\r\nเนื้อหา", new UTF8Encoding(true));
+                File.WriteAllText(Path.Combine(bdir, "สอง.md"), "# บทที่สอง\n\nเนื้อหา", new UTF8Encoding(false));
+                var outDir = Path.Combine(bdir, "out"); Directory.CreateDirectory(outDir);
+                var taken = new List<string>();
+                var items = BatchList.FilesIn(bdir, false).Select(f => new BatchItem { Source = f, Brf = BatchList.OutputFor(f, outDir, taken) }).ToList();
+                if (items.Count != 2) throw new Exception("batch files: " + items.Count);
+                foreach (var it in items) { it.Pages = host.TranslateFile(it.Source, it.Brf).PageCount; it.Status = "แปลแล้ว"; }
+                items[0].Printed = "2-"; items[0].PrintedAt = "2026-12-01 09:00";
+                BatchList.Save(outDir, items);
+                var again = BatchList.Load(outDir);
+                var brfText = File.ReadAllText(items[1].Brf, Encoding.ASCII);
+                if (again.Count != 2 || again[0].Printed != "2-" || !File.Exists(items[0].Brf + ".tbs") || BrfPages.Split(brfText).Count != items[1].Pages)
+                    throw new Exception("batch list");
+                sb.AppendLine("ok  batch: " + string.Join(", ", items.Select(i => Path.GetFileName(i.Brf) + " " + i.Pages + " page(s)")));
+                // backup and restore (the same settings back: nothing changes on this computer)
+                var bk = Path.Combine(bdir, "a" + Backup.Extension);
+                var before = string.Join("|", host.Settings.ToDictionary().OrderBy(k => k.Key).Select(k => k.Key + "=" + k.Value));
+                host.BackupTo(bk);
+                host.RestoreFrom(bk);
+                var after = string.Join("|", host.Settings.ToDictionary().OrderBy(k => k.Key).Select(k => k.Key + "=" + k.Value));
+                if (before != after) throw new Exception("backup round trip changed settings");
+                sb.AppendLine("ok  backup and restore (.tbsbackup)");
+            }
+            finally { try { Directory.Delete(bdir, true); } catch { } }
+            var stamp = BrailleHost.InstalledStamp();
+            sb.AppendLine("version " + (stamp?.Describe() ?? "(no version.json)") + ", manual " + (BrailleHost.ManualPath() ?? "(online)"));
             sb.AppendLine("server " + BrailleHost.FindServer(host.Settings));
             host.ShutdownService();
             return sb.ToString();

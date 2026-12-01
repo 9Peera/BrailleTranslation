@@ -55,6 +55,8 @@ CONF_SPEC = {
 	"ocrEngine": "string(default='auto')",
 	"ocrUrl": "string(default='')",
 	"ocrModel": "string(default='')",
+	# shared folder of the team's corrections; empty = the one set in Word / Thai Braille Studio
+	"teamFolder": "string(default='')",
 }
 config.conf.spec[CONF_SECTION] = CONF_SPEC
 
@@ -97,6 +99,19 @@ def set_layout(key: str, kind: str):
 		LAYOUT.append({"key": key, "kind": kind})
 
 
+def team_folder() -> str:
+	"""The team's shared corrections folder: NVDA's own setting, else the one set in Word / Thai Braille Studio."""
+	own = conf()["teamFolder"].strip()
+	if own:
+		return own
+	try:
+		import winreg
+		with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\ThaiBrailleStudio\Word") as k:
+			return str(winreg.QueryValueEx(k, "TeamFolder")[0]).strip()
+	except Exception:
+		return ""
+
+
 def profile_from_config() -> dict:
 	c = conf()
 	fit = logic.page_fit(c["paper"], c["width"], c["lines"], c["hAlign"], c["vAlign"], c["marginLeft"], c["marginTop"])
@@ -120,6 +135,9 @@ def profile_from_config() -> dict:
 	}
 	if c["runningHead"].strip():
 		p["runningHead"] = c["runningHead"].strip()
+	team = team_folder()
+	if team:
+		p["teamFolder"] = team
 	if LAYOUT:
 		p["formatOverrides"] = list(LAYOUT)
 	if c["width"]:

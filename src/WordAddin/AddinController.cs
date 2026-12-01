@@ -386,6 +386,35 @@ namespace ThaiBraille.WordAddin
             check(BrailleEditorForm.ToBrf(new[] { "⠁⠃⠀", BrailleEditorForm.PageBreak, "⠿" }) == "AB\r\n\f=\r\n"
                 && BrailleEditorForm.FromBrf("ab=") == "⠁⠃⠿", "braille editor: BRF in and out, page breaks");
 
+            // phase 3: page ranges, batch list, backups, update stamps
+            check(string.Join(",", PageRange.Parse("3, 7-8", 10)) == "2,6,7" && PageRange.Parse("9-", 10).Count == 2
+                && BrfPages.Select("A\r\n\fB\r\n\fC\r\n\f", new[] { 2 }) == "C\r\n\f", "page ranges and BRF pages (resume, reprint)");
+            var tmpDir = Path.Combine(Path.GetTempPath(), "tbs-selftest-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tmpDir);
+            try
+            {
+                var bk = Path.Combine(tmpDir, "a" + Backup.Extension);
+                Backup.Write(bk, new AddinSettings { Table = "th-g2.ctb", TeamFolder = tmpDir }.ToDictionary(), "[]", "selftest");
+                var back = AddinSettings.FromDictionary(Backup.Merge(new AddinSettings().ToDictionary(), Backup.Read(bk).Settings));
+                check(back.Table == "th-g2.ctb" && back.TeamFolder == tmpDir, "backup and restore of settings (.tbsbackup)");
+                var newer = Updates.IsNewer(BuildStamp.Parse("{\"version\":\"0.2.0\",\"commit\":\"a\",\"built\":\"2026-01-01T00:00:00Z\"}"),
+                    BuildStamp.Parse("{\"version\":\"0.2.0\",\"commit\":\"b\",\"built\":\"2026-02-01T00:00:00Z\"}"));
+                check(newer, "update check: a refreshed release is newer");
+                log.AppendLine("installed " + (InstalledStamp()?.Describe() ?? "(no version.json)") + ", manual " + (ManualPath() ?? "(online)"));
+                File.WriteAllText(Path.Combine(tmpDir, "team-rules.json"),
+                    "[{\"Kind\":\"Braille\",\"Source\":\"กขค\",\"Result\":\"⠿⠿\",\"Table\":\"*\",\"Scope\":\"Organization\",\"Status\":\"Active\"}]", new UTF8Encoding(false));
+                var exe0 = FindServer(SettingsStore.Load());
+                using (var c = new BrailleCoreClient(BrailleCoreClient.DefaultPipeName + ".selftest-team", exe0, 4000))
+                {
+                    var p = new AddinSettings { TeamFolder = tmpDir }.ToProfile();
+                    var tr = c.Translate("กขค", p, null, new[] { "unicode" }, "team");
+                    check(tr.Pages.SelectMany(pg => pg.Lines).Any(l => (l.Cells ?? "").Contains("⠿⠿")) && Convert.ToInt32(c.TeamStatus(tmpDir)["approved"]) == 1,
+                        "team corrections from a shared folder");
+                    try { c.Call("shutdown"); } catch { }
+                }
+            }
+            finally { try { Directory.Delete(tmpDir, true); } catch { } }
+
             var src = WordText.Normalize("อักษรเบรลล์\rภาษาไทย\a");
             check(src.Length == "อักษรเบรลล์\rภาษาไทย\a".Length, "Word text keeps offsets");
 

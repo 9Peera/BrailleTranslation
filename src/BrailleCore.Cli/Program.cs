@@ -45,6 +45,11 @@ static class Cli
                         [--margin-top n] [--margin-bottom n] [--margin-left n] [--margin-right n]   ระยะขอบ (บรรทัด/ตัวอักษร)
                         [--layout auto|original]   จัดรูปแบบอัตโนมัติ (ค่าเริ่มต้น) หรือตามต้นฉบับ
                         [--running-head "ข้อความ"] [--running-head-first-page]   หัวกระดาษ
+          tbs batch <โฟลเดอร์|ไฟล์…> -o <โฟลเดอร์ผลลัพธ์> [--subfolders] [--pef] [ตัวเลือกเหมือน translate]
+                        แปลทั้งโฟลเดอร์: ไฟล์ละ .brf (+ .brf.tbs สำหรับอ่านกลับ) และรายงาน batch.tsv
+          tbs team status|list|proposals|propose|approve|reject --team <โฟลเดอร์ร่วม> [--who ชื่อ] [--word คำ]
+                        คำแก้ร่วมของทีม: team-rules.json (อนุมัติแล้ว) และ proposals/ (รออนุมัติ)
+                        ทุกคำสั่งแปลใช้ --team <โฟลเดอร์ร่วม> เพื่อใช้คำแก้ที่ทีมอนุมัติแล้ว
           tbs rules add --word คำ (--dots 1245-136 | --cells ⠛⠥ | --text "ถูก|วาง")
                         [--table th-g2.ctb|*] [--scope user|organization|document] [--note ...] [--db path]
           tbs rules list|export <file>|import <file>|disable <id>|history <id>|check [--db path] [--table ...]
@@ -65,6 +70,8 @@ static class Cli
             "info" => Info(),
             "segment" => Segment(o),
             "translate" => Translate(o),
+            "batch" => Batch(o),
+            "team" => Team(o),
             "import" => Import(o),
             "ocr" => Ocr(o),
             "repair" => Repair(o),
@@ -305,6 +312,7 @@ static class Cli
         store = null;
         var levels = new List<IEnumerable<CorrectionRule>>();
         var dbPath = o.Get("--rules-db") ?? (File.Exists(CorrectionStore.DefaultUserPath()) ? CorrectionStore.DefaultUserPath() : null);
+        if (o.Get("--team") is string team) levels.Add(new TeamRules(team).Approved());
         if (dbPath is not null) { store = new CorrectionStore(dbPath); levels.Add(store.All()); }
         if (o.Get("--doc-rules") is string doc)
             levels.Add(RuleSet.LoadJson(doc).Select(r => r with { Scope = RuleScope.Document }));
@@ -363,6 +371,101 @@ static class Cli
         if (d.Volumes.Count > 1) Console.Error.WriteLine("   " + string.Join(" | ", d.Volumes.Select(v => $"เล่ม {v.Number}: {v.PageCount} หน้า (หน้า {v.FirstBraille}–{v.LastBraille})")));
         Console.Error.WriteLine($"-- {engine.Profile.Table}, {d.CellsPerLine}x{d.LinesPerPage}: {d.Pages.Count} หน้า, {d.AllLines.Count()} บรรทัด | ตัดคำยาวที่พยางค์ {d.LongWordSplits} | ตัดกลางคำ (ต้องตรวจ) {d.HardSplits} | ต้องตรวจ {r.ReviewItems.Count()} | ใช้คำแก้ {r.AppliedRuleIds.Count}" + (outPath is null ? "" : $" → {outPath}"));
         return 0;
+    }
+
+    /// <summary>tbs batch: every file of a folder (or the files given) translated into an output folder.</summary>
+    static int Batch(Opts o)
+    {
+        var outDir = o.Get("-o") ?? throw new ArgumentException("tbs batch <โฟลเดอร์|ไฟล์…> -o <โฟลเดอร์ผลลัพธ์>");
+        Directory.CreateDirectory(outDir);
+        var inputs = new List<string>();
+        foreach (var a in o.Positional)
+        {
+            if (Directory.Exists(a))
+                inputs.AddRange(Directory.EnumerateFiles(a, "*", o.Has("--subfolders") ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly)
+                    .Where(f => (DocumentImporter.CanImport(f) || f.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) && !Path.GetFileName(f).StartsWith("~$")
+                        && !f.EndsWith(".brf", StringComparison.OrdinalIgnoreCase) && !f.EndsWith(".tbs", StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(f => f, StringComparer.OrdinalIgnoreCase));
+            else if (File.Exists(a)) inputs.Add(a);
+            else throw new FileNotFoundException("ไม่พบ " + a);
+        }
+        if (inputs.Count == 0) throw new ArgumentException("ไม่มีไฟล์ที่แปลได้");
+        var engine = BrailleEngine.CreateDefault(Profile(o));
+        var rules = LoadRules(o, engine.Profile.Table, out var store);
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var report = new StringBuilder("# Thai Braille Studio batch\tsource\tbrf\tpages\tstatus\tprinted\tprintedAt\n");
+        int failed = 0, n = 0;
+        BrailleEngine? mdEngine = null;
+        foreach (var f in inputs)
+        {
+            n++;
+            var stem = Path.GetFileNameWithoutExtension(f);
+            var brf = Path.Combine(outDir, stem + ".brf");
+            for (int k = 2; !taken.Add(brf); k++) brf = Path.Combine(outDir, $"{stem} ({k}).brf");
+            try
+            {
+                var text = f.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ? File.ReadAllText(f) : ImportFile(f, o).Text;
+                if (text.Trim().Length == 0) throw new InvalidDataException("ไม่มีข้อความ");
+                var e = f.EndsWith(".md", StringComparison.OrdinalIgnoreCase) && !engine.Profile.MarkdownHeadings
+                    ? (mdEngine ??= BrailleEngine.CreateDefault(engine.Profile with { MarkdownHeadings = true })) : engine;
+                var r = e.Translate(text, rules);
+                store?.RecordUses(r.AppliedRuleIds.Where(id => id > 0));
+                File.WriteAllText(brf, BrailleWriters.ToBrf(r.Document), new UTF8Encoding(false));
+                File.WriteAllText(brf + SourceMap.Extension, SourceMap.Build(r, e.Profile.Table), new UTF8Encoding(false));
+                if (o.Has("--pef")) File.WriteAllText(Path.ChangeExtension(brf, ".pef"), BrailleWriters.ToPef(r.Document, stem, source: SourceMap.Build(r, e.Profile.Table)), new UTF8Encoding(false));
+                var checks = Proofing.Check(r, e.Profile);
+                var status = checks.Count == 0 ? "แปลแล้ว" : $"แปลแล้ว (ตรวจ {checks.Count} เรื่อง)";
+                report.Append($"item\t{f}\t{brf}\t{r.Document.Pages.Count}\t{status}\t\t\n");
+                Console.Error.WriteLine($"[{n}/{inputs.Count}] {Path.GetFileName(f)} → {Path.GetFileName(brf)}: {r.Document.Pages.Count} หน้า" + (checks.Count > 0 ? $", ตรวจ {checks.Count} เรื่อง" : ""));
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                failed++;
+                report.Append($"item\t{f}\t\t0\tแปลไม่ได้: {ex.Message.Replace('\t', ' ').Replace('\n', ' ')}\t\t\n");
+                Console.Error.WriteLine($"[{n}/{inputs.Count}] {Path.GetFileName(f)}: แปลไม่ได้ — {ex.Message}");
+            }
+        }
+        store?.Dispose();
+        File.WriteAllText(Path.Combine(outDir, "batch.tsv"), report.ToString(), new UTF8Encoding(true));
+        Console.WriteLine($"แปล {inputs.Count - failed}/{inputs.Count} ไฟล์ → {outDir}");
+        return failed == 0 ? 0 : 6;
+    }
+
+    /// <summary>tbs team: the team's shared corrections.</summary>
+    static int Team(Opts o)
+    {
+        var t = new TeamRules(o.Get("--team") ?? throw new ArgumentException("--team <โฟลเดอร์ร่วม>"));
+        var who = o.Get("--who") ?? Environment.UserName;
+        switch (o.Positional.FirstOrDefault() ?? "status")
+        {
+            case "status":
+                Console.WriteLine($"คำแก้ที่อนุมัติแล้ว {t.Approved().Count} คำ, รออนุมัติ {t.Proposals().Count} คำ ({t.Folder})");
+                return 0;
+            case "list":
+                foreach (var r in t.Approved()) Console.WriteLine($"{r.Source}\t{r.Result}\t{r.Table}\t{r.ApprovedBy}");
+                return 0;
+            case "proposals":
+                foreach (var p in t.Proposals()) Console.WriteLine($"{p.Who}\t{p.Rule.Source}\t{p.Rule.Result}\t{p.Rule.Table}" + (p.TeamResult is null ? "\tใหม่" : $"\tเดิม {p.TeamResult}"));
+                return 0;
+            case "propose":
+            {
+                using var store = new CorrectionStore(o.Get("--db") ?? CorrectionStore.DefaultUserPath());
+                var mine = store.All().Where(r => r.Kind != RuleKind.Back && r.Scope is RuleScope.User or RuleScope.Organization
+                    && (o.Get("--word") is not string w || r.Source == w));
+                Console.WriteLine($"ส่งให้ทีมพิจารณา {t.Propose(mine, who)} คำ");
+                return 0;
+            }
+            case "approve":
+            case "reject":
+            {
+                var word = o.Get("--word");
+                var items = t.Proposals().Where(p => word is null || p.Rule.Source == word).Select(p => (p.File, p.Rule)).ToList();
+                bool approve = o.Positional[0] == "approve";
+                Console.WriteLine($"{(approve ? "อนุมัติ" : "ไม่อนุมัติ")} {t.Decide(items, approve, who)} คำ");
+                return 0;
+            }
+            default: throw new ArgumentException("tbs team status|list|proposals|propose|approve|reject");
+        }
     }
 
     static int Rules(Opts o)

@@ -66,7 +66,11 @@ namespace ThaiBraille.WordAddin.Logic
         public string OcrUrl = "";                   // "" = api.opentyphoon.ai; or a local vLLM/Ollama server, e.g. http://localhost:8000/v1
         public string OcrModel = "";                 // "" = typhoon-ocr
         public string TesseractPath = "";            // "" = find it
-        public bool AutoUpdateOcr = true;            // check OCR models/prompt/server model once a day
+        public bool AutoUpdateOcr = true;
+        public string TeamFolder = "";               // shared folder of the team's corrections ("" = none)
+        public bool TeamApprover;                    // this person approves the team's corrections
+        public bool AutoUpdate = true;               // check GitHub Releases for a new version once a week
+        public string LastUpdateCheck = "";          // yyyy-MM-dd            // check OCR models/prompt/server model once a day
         public static readonly string[] OcrEngines = { "auto", "typhoon", "tesseract", "none" };
         public static readonly string[] OcrEngineNames = { "อัตโนมัติ (Typhoon ถ้าตั้งค่าไว้ ไม่เช่นนั้น Tesseract)", "Typhoon OCR", "Tesseract (ออฟไลน์)", "ไม่ใช้ OCR" };
 
@@ -129,6 +133,8 @@ namespace ThaiBraille.WordAddin.Logic
                 ["HAlign"] = HAlign ?? "Paper", ["VAlign"] = VAlign ?? "Paper",
                 ["TableStyle"] = TableStyle ?? "Auto", ["NotePlacement"] = NotePlacement ?? "Paragraph",
                 ["Book"] = (Book ?? new BookSettings()).Serialize(), ["UseWordStyles"] = UseWordStyles ? "1" : "0",
+                ["TeamFolder"] = TeamFolder ?? "", ["TeamApprover"] = TeamApprover ? "1" : "0",
+                ["AutoUpdate"] = AutoUpdate ? "1" : "0", ["LastUpdateCheck"] = LastUpdateCheck ?? "",
             };
         }
 
@@ -151,7 +157,7 @@ namespace ThaiBraille.WordAddin.Logic
             s.Interline = Bool(d, "Interline", true);
             if (d.TryGetValue("ServerPath", out v)) s.ServerPath = v ?? "";
             if (d.TryGetValue("EmbosserModel", out v)) s.EmbosserId = Embossers.Find(v).Id;
-            if (d.TryGetValue("EmbosserPaper", out v)) s.EmbosserPaper = Embossers.FindPaper(Embossers.Find(s.EmbosserId), v).Id;
+            if (d.TryGetValue("EmbosserPaper", out v) && !string.IsNullOrEmpty(v)) s.EmbosserPaper = Embossers.FindPaper(Embossers.Find(s.EmbosserId), v).Id;
             s.Duplex = Bool(d, "Duplex", false);
             if (d.TryGetValue("Book", out v)) s.Book = BookSettings.Parse(v);
             s.UseWordStyles = Bool(d, "UseWordStyles", true);
@@ -164,6 +170,10 @@ namespace ThaiBraille.WordAddin.Logic
             s.AutoUpdateOcr = Bool(d, "AutoUpdateOcr", true);
             if (d.TryGetValue("PrintPages", out v) && Array.IndexOf(PrintPageModes, v) >= 0) s.PrintPages = v;
             if (d.TryGetValue("ReportContact", out v)) s.ReportContact = v ?? "";
+            if (d.TryGetValue("TeamFolder", out v)) s.TeamFolder = (v ?? "").Trim();
+            s.TeamApprover = Bool(d, "TeamApprover", false);
+            s.AutoUpdate = Bool(d, "AutoUpdate", true);
+            if (d.TryGetValue("LastUpdateCheck", out v)) s.LastUpdateCheck = v ?? "";
             if (d.TryGetValue("Format", out v) && Array.IndexOf(FormatModes, v) >= 0) s.Format = v;
             s.CollapseSpaces = Bool(d, "CollapseSpaces", true); s.TidyPunctuation = Bool(d, "TidyPunctuation", true);
             s.JoinLines = Bool(d, "JoinLines", true); s.DetectHeadings = Bool(d, "DetectHeadings", true);
@@ -248,6 +258,7 @@ namespace ThaiBraille.WordAddin.Logic
                 } : null,
                 MarginTop = Fit().Top, MarginBottom = Fit().Bottom, MarginLeft = Fit().Left, MarginRight = Fit().Right,
                 Width = TextCells, Lines = TextLines,
+                TeamFolder = string.IsNullOrWhiteSpace(TeamFolder) ? null : TeamFolder.Trim(),
             };
         }
     }

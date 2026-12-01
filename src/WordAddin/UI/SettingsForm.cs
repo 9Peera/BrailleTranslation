@@ -61,6 +61,10 @@ namespace ThaiBraille.WordAddin.UI
         private readonly TextBox _tesseract = new TextBox { Width = 360 };
         private bool _keyChanged;
         private readonly CheckBox _autoOcr = new CheckBox { Text = "ตรวจและอัปเดต OCR อัตโนมัติวันละครั้ง (&U)", AutoSize = true };
+        private readonly CheckBox _autoUpdate = new CheckBox { Text = "ตรวจหา Thai Braille Studio รุ่นใหม่อัตโนมัติสัปดาห์ละครั้ง (&6)", AutoSize = true };
+        private readonly TextBox _team = new TextBox { Width = 280 };
+        private bool _teamApprover;
+        private string _lastUpdateCheck;
 
         public AddinSettings Result { get; private set; }
 
@@ -201,6 +205,19 @@ namespace ThaiBraille.WordAddin.UI
             }
             _autoOcr.Checked = s.AutoUpdateOcr;
             Row(t, "", _autoOcr);
+            _autoUpdate.Checked = s.AutoUpdate;
+            Row(t, "", _autoUpdate);
+            _team.Text = s.TeamFolder ?? ""; _teamApprover = s.TeamApprover; _lastUpdateCheck = s.LastUpdateCheck;
+            _team.AccessibleName = "โฟลเดอร์คำแก้ร่วมของทีม (เว้นว่าง = ไม่ใช้)";
+            var teamBrowse = new Button { Text = "เลือก...", AutoSize = true };
+            teamBrowse.Click += (o, e) =>
+            {
+                using (var d = new FolderBrowserDialog { Description = "โฟลเดอร์ร่วมของทีมที่เก็บคำแก้ (เช่น \\\\server\\braille)", ShowNewFolderButton = true })
+                    if (d.ShowDialog(this) == DialogResult.OK) _team.Text = d.SelectedPath;
+            };
+            var tp = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+            tp.Controls.Add(_team); tp.Controls.Add(teamBrowse);
+            Row(t, "โฟลเดอร์คำแก้ร่วมของทีม (&7)", tp);
             if (updateOcrNow != null)
             {
                 var now = new Button { Text = "อัปเดต OCR ตอนนี้", AutoSize = true };
@@ -275,6 +292,7 @@ namespace ThaiBraille.WordAddin.UI
                 HAlign = PageFit.HAligns[Math.Max(0, _hAlign.SelectedIndex)], VAlign = PageFit.VAligns[Math.Max(0, _vAlign.SelectedIndex)],
                 PrintPages = AddinSettings.PrintPageModes[Math.Max(0, _printPages.SelectedIndex)], PrintPageShortcut = _shortcut.Text.Trim(),
                 ReportContact = _reportContact ?? "",
+                TeamFolder = _team.Text.Trim(), TeamApprover = _teamApprover, AutoUpdate = _autoUpdate.Checked, LastUpdateCheck = _lastUpdateCheck ?? "",
                 Format = AddinSettings.FormatModes[Math.Max(0, _format.SelectedIndex)],
                 CollapseSpaces = _rSpaces.Checked, TidyPunctuation = _rPunct.Checked, JoinLines = _rJoin.Checked,
                 DetectHeadings = _rHead.Checked, DetectLists = _rList.Checked, FlushLeftShortLines = _rBlock.Checked,

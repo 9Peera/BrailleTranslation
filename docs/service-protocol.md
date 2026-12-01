@@ -22,12 +22,20 @@
 | `rules.list` | `includeDisabled?` | กฎทั้งหมด |
 | `rules.disable` / `rules.approve` | `id` | กฎหลังเปลี่ยนสถานะ |
 | `rules.check` | `table?` | กฎเบรลล์แต่ละข้อ พร้อม `redundant` เมื่อตารางให้ผลเดียวกันแล้ว |
+| `rules.export` / `rules.import` | `path` (ไฟล์ JSON) | `count` / `added`, `total` (นำเข้าเฉพาะกฎที่ยังไม่มี) |
+| `team.status` | `folder` | `reachable`, `approved`, `proposals`, `path` |
+| `team.list` | `folder` | กฎที่ทีมอนุมัติแล้ว (`team-rules.json`) |
+| `team.propose` | `folder`, `who?`, `ids?` | `sent` — ส่งกฎของผู้ใช้ (ทั้งหมด หรือตาม `ids`) ไปที่ `proposals/<who>.json` |
+| `team.proposals` | `folder` | กฎที่รออนุมัติ พร้อม `file`, `who`, `teamResult` (ค่าของทีมตอนนี้ หรือ null = คำใหม่) |
+| `team.decide` | `folder`, `approve`, `by?`, `items[]` (จาก `team.proposals`) | `count` |
+| `team.remove` | `folder`, `kind`, `source`, `table` | `removed` |
 | `cells.fromDots` / `cells.toDots` | `dots` / `cells` | `cells` / `dots` |
 | `cells.chord` | `keys` (เช่น `FDJK`), `lang?` | `cell`, `dots`, `spoken` ("จุด 1 2 4 5") |
 | `shutdown` | – | `true` |
 
 `profile`: `table` (`th-g0.utb`/`th-g1.utb`/`th-g2.ctb`), `width` (4–200), `lines` (1–200), `paper`, `indent`,
-`spaceWords`, `reviewMarks`, `markdown`, `pageNumbers` (`None`/`BottomRight`/`TopRight`)
+`spaceWords`, `reviewMarks`, `markdown`, `pageNumbers` (`None`/`BottomRight`/`TopRight`),
+`teamFolder` (โฟลเดอร์คำแก้ร่วม: กฎที่ทีมอนุมัติใช้เป็นระดับองค์กร กฎของผู้ใช้เองชนะเสมอ)
 
 `styles`: หนึ่งค่าต่อหนึ่งบรรทัดของข้อความ (`Body`, `Heading1`–`Heading3`) — Word Add-in ส่งจากสไตล์ Heading ของย่อหน้า
 

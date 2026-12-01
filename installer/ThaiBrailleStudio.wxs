@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MSI for deploying Thai Braille Studio to many computers (Group Policy, Intune, msiexec /qn).
+  The package files go to "Program Files\ThaiBrailleStudio\setup"; install.ps1 then installs for all users exactly
+  as "install.ps1 -AllUsers" does (Word add-in, Studio, Notepad++ plugin, Start menu). Removing the MSI runs
+  "install.ps1 -AllUsers -Uninstall" first. Windows "Apps" shows this MSI's own entry (-NoAppsEntry).
+
+  Build (Windows CI):  wix build installer/ThaiBrailleStudio.wxs -arch x64 -d Version=0.2.0 -d PackageDir=<package folder> -o ThaiBrailleStudio-0.2.0.msi
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Thai Braille Studio" Manufacturer="Peera Pilarit" Version="$(var.Version)"
+           UpgradeCode="54a347a6-ddc0-4259-869f-04bd3c7ceaad" Scope="perMachine" Compressed="yes">
+    <SummaryInformation Description="Thai Braille Studio: Thai braille translation for Word, Notepad++ and Notepad" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Thai Braille Studio is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/9Peera/BrailleTranslation" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/9Peera/BrailleTranslation/blob/main/docs/manual.md" />
+    <Property Id="ARPCOMMENTS" Value="Thai braille translation, editing and embossing" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="ThaiBrailleStudio">
+        <Directory Id="SETUPFOLDER" Name="setup" />
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="PackageFiles" Directory="SETUPFOLDER">
+      <Files Include="$(var.PackageDir)\**" />
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="Thai Braille Studio" Level="1">
+      <ComponentGroupRef Id="PackageFiles" />
+    </Feature>
+
+    <!-- "[SETUPFOLDER]." : the folder ends with "\", which would escape the closing quote on the command line -->
+    <CustomAction Id="TbsInstall" Directory="SETUPFOLDER" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[SETUPFOLDER]install.ps1&quot; -AllUsers -NoAppsEntry -Package &quot;[SETUPFOLDER].&quot; -Target &quot;[INSTALLFOLDER].&quot;" />
+    <CustomAction Id="TbsUninstall" Directory="SETUPFOLDER" Execute="deferred" Impersonate="no" Return="ignore"
+                  ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[SETUPFOLDER]install.ps1&quot; -AllUsers -Uninstall -NoAppsEntry -Target &quot;[INSTALLFOLDER].&quot;" />
+
+    <InstallExecuteSequence>
+      <Custom Action="TbsUninstall" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot;" />
+      <Custom Action="TbsInstall" After="InstallFiles" Condition="NOT REMOVE" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

@@ -76,7 +76,20 @@ jobs:
           Copy-Item build/npp-x64/Release/ThaiBrailleStudio.dll "$pkg/npp/x64/"
           Copy-Item build/npp-x86/Release/ThaiBrailleStudio.dll "$pkg/npp/x86/"
           Copy-Item scripts/install.ps1, scripts/install.cmd "$pkg/"
-          Copy-Item docs/word-addin.md, docs/notepad.md, docs/import.md, docs/back-translation.md, docs/typhoon-ocr.md, docs/layout.md, docs/report.md, docs/formatting.md, docs/languages.md, docs/tactile.md, docs/book.md, docs/editor.md "$pkg/docs/"
+          Copy-Item docs/word-addin.md, docs/notepad.md, docs/import.md, docs/back-translation.md, docs/typhoon-ocr.md, docs/layout.md, docs/report.md, docs/formatting.md, docs/languages.md, docs/tactile.md, docs/book.md, docs/editor.md, docs/manual.md "$pkg/docs/"
+          # the manual (F1): HTML, and a braille edition made by this build's translator
+          python -m pip install --quiet markdown
+          python scripts/make_manual.py docs/manual.md dist/manual
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item dist/manual/manual.html "$pkg/docs/"
+          ./dist/tbs/tbs.exe translate -f dist/manual/manual-braille.md -o "$pkg/docs/manual.brf" --paper a4 --cover --contents --book-title "คู่มือ Thai Braille Studio" --producer "มูลนิธิธรรมิกชนเพื่อคนตาบอดฯ"
+          if ($LASTEXITCODE -or -not (Test-Path "$pkg/docs/manual.brf")) { throw "manual.brf" }
+          # version stamp: the update check compares it with latest.json beside the release
+          $tag = "${{ inputs.release }}"; if (-not $tag -and "${{ github.ref_type }}" -eq "tag") { $tag = "${{ github.ref_name }}" }
+          $ver = $tag.TrimStart('v'); if (-not $ver) { $ver = ([xml](Get-Content src/Studio/ThaiBrailleStudio.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1 }
+          $stamp = [ordered]@{ version = "$ver"; commit = "$env:GITHUB_SHA"; built = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ") } | ConvertTo-Json -Compress
+          [IO.File]::WriteAllText("$pkg/version.json", $stamp, (New-Object Text.UTF8Encoding $false))
+          Get-Content "$pkg/version.json"
       - name: Notepad++ plugin exports (64-bit and 32-bit)
         shell: pwsh
         run: |
@@ -143,6 +156,46 @@ jobs:
           foreach ($k in "HKLM:\Software\Classes\CLSID\{6F1E7B2C-3D4A-4B8E-9C21-5A7D0E3F9B41}", "HKLM:\Software\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin", "HKLM:\Software\WOW6432Node\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin", $plugin) {
             if (Test-Path $k) { throw "still installed: $k" }
           }
+      - name: Batch translation (tbs batch)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/batch-in/sub | Out-Null
+          Set-Content dist/batch-in/one.txt "บทที่หนึ่ง`nเนื้อหา" -Encoding UTF8
+          Set-Content dist/batch-in/sub/two.md "# บทที่สอง`n`nเนื้อหา" -Encoding UTF8
+          ./dist/tbs/tbs.exe batch dist/batch-in -o dist/batch-out --subfolders
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($f in "one.brf", "one.brf.tbs", "two.brf", "batch.tsv") { if (-not (Test-Path "dist/batch-out/$f")) { throw "batch: $f" } }
+      - name: Build MSI (WiX) and test install, self test and removal
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          $ver = ((Get-Content dist/ThaiBrailleStudio-Windows/version.json | ConvertFrom-Json).version -replace '-.*$', '')
+          $pkgDir = (Resolve-Path dist/ThaiBrailleStudio-Windows).Path
+          New-Item -ItemType Directory -Force dist/msi | Out-Null
+          wix build installer/ThaiBrailleStudio.wxs -arch x64 -d Version=$ver -d "PackageDir=$pkgDir" -o "dist/msi/ThaiBrailleStudio-$ver.msi"
+          if ($LASTEXITCODE) { exit 1 }
+          $msi = (Resolve-Path "dist/msi/ThaiBrailleStudio-$ver.msi").Path
+          $p = Start-Process msiexec.exe -ArgumentList @("/i", "`"$msi`"", "/qn", "/l*v", "`"$env:TEMP\tbs-msi.log`"") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content "$env:TEMP\tbs-msi.log" -Tail 80; throw "msi install $($p.ExitCode)" }
+          $root = "$env:ProgramFiles\ThaiBrailleStudio"
+          foreach ($f in "studio\ThaiBrailleStudio.exe", "core\tbs.exe", "word\ThaiBraille.WordAddin.dll", "docs\manual.html", "version.json") { if (-not (Test-Path "$root\$f")) { Get-ChildItem $root -Recurse | Select-Object -First 40; throw "msi: $f missing" } }
+          if (-not (Test-Path "HKLM:\Software\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin")) { throw "msi: Word add-in not registered" }
+          if (Test-Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ThaiBrailleStudio") { throw "msi: second Apps entry" }
+          & "$env:WINDIR\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "`$ErrorActionPreference='Stop'; try { (New-Object -ComObject ThaiBrailleStudio.WordAddin).SelfTest() } catch { Write-Error `$_; exit 1 }"
+          if ($LASTEXITCODE) { exit 1 }
+          $r = "$env:TEMP\studio-msi-selftest.txt"
+          $s = Start-Process "$root\studio\ThaiBrailleStudio.exe" -ArgumentList @("--mode", "selftest", "--result", "`"$r`"") -PassThru
+          if (-not $s.WaitForExit(120000)) { $s.Kill(); throw "studio self test timed out" }
+          Get-Content $r -Encoding UTF8
+          if ($s.ExitCode -ne 0) { throw "studio self test (MSI)" }
+          $p = Start-Process msiexec.exe -ArgumentList @("/x", "`"$msi`"", "/qn", "/l*v", "`"$env:TEMP\tbs-msi-x.log`"") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content "$env:TEMP\tbs-msi-x.log" -Tail 80; throw "msi uninstall $($p.ExitCode)" }
+          if (Test-Path "HKLM:\Software\Microsoft\Office\Word\Addins\ThaiBrailleStudio.WordAddin") { throw "msi: still registered" }
+          if (Test-Path "$root\word") { throw "msi: files left behind" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thaibraille-studio-msi
+          path: dist/msi/*.msi
       - uses: actions/upload-artifact@v4
         with:
           name: thaibraille-studio-win-x64
@@ -216,6 +269,12 @@ jobs:
           mkdir -p out
           (cd art/thaibraille-studio-windows && zip -qr "../../out/ThaiBrailleStudio-Windows-$v.zip" .)
           cp art/thaibraille-studio-win-x64/*.nvda-addon out/
+          cp art/thaibraille-studio-msi/*.msi out/
+          # latest.json: what the programs' update check reads (version, commit, build time, the zip and its SHA-256)
+          zip="ThaiBrailleStudio-Windows-$v.zip"
+          sha=$(sha256sum "out/$zip" | cut -d' ' -f1)
+          jq --arg zip "$zip" --arg sha "$sha" '. + {zip: $zip, sha256: $sha}' art/thaibraille-studio-windows/version.json > out/latest.json
+          cat out/latest.json
           (cd art/thaibraille-studio-win-x64 && zip -qr "../../out/tbs-win-x64-$v.zip" tbs)
           (cd out && sha256sum * > SHA256SUMS.txt)
           ls -la out

@@ -54,6 +54,21 @@
                   supertip="พิมพ์ว่าเกิดอะไรขึ้น โปรแกรมแนบรุ่นโปรแกรม การตั้งค่า ข้อความที่เลือกกับอักษรเบรลล์ และข้อผิดพลาดล่าสุดให้ แล้วเปิดอีเมลที่กรอกไว้ให้แล้ว เหลือแค่กดส่ง" />
           <button id="tbsAbout" label="เกี่ยวกับ" keytip="A" onAction="OnAbout" />
         </group>
+        <group id="tbsGroupTools" label="งานหลายไฟล์และทีม">
+          <button id="tbsBatch" label="แปลทั้งโฟลเดอร์..." size="large" imageMso="FileOpen" keytip="W" onAction="OnBatch"
+                  screentip="แปลและพิมพ์หลายไฟล์"
+                  supertip="เลือกโฟลเดอร์หรือหลายไฟล์ แปลเป็น BRF ทั้งหมด แล้วส่งพิมพ์เป็นคิว พิมพ์ต่อจากหน้าที่กระดาษติด หรือพิมพ์ซ้ำเฉพาะหน้าที่เสียได้" />
+          <button id="tbsTeam" label="คำแก้ร่วมของทีม..." imageMso="ShareWorkbook" keytip="Q" onAction="OnTeam"
+                  screentip="แบ่งปันคำแก้กับทีม"
+                  supertip="ส่งคำแก้ของคุณให้ทีม ดูคำแก้ที่ทีมอนุมัติแล้ว และ (ผู้อนุมัติ) อนุมัติคำแก้ที่สมาชิกส่งมา ผ่านโฟลเดอร์ร่วมบนเครือข่าย" />
+          <button id="tbsBackup" label="สำรองและนำกลับ..." imageMso="FileSaveAsOtherFormats" keytip="Z" onAction="OnBackup"
+                  screentip="สำรองการตั้งค่าและคำแก้"
+                  supertip="บันทึกการตั้งค่าและคำแก้ทั้งหมดเป็นไฟล์เดียว (.tbsbackup) เพื่อย้ายไปเครื่องใหม่ หรือนำกลับมาใช้" />
+          <button id="tbsUpdate" label="ตรวจหารุ่นใหม่..." imageMso="Refresh" keytip="U" onAction="OnCheckUpdates"
+                  screentip="ตรวจหา Thai Braille Studio รุ่นใหม่" supertip="ตรวจที่ GitHub Releases ถ้ามีรุ่นใหม่ ดาวน์โหลด ตรวจความถูกต้อง และติดตั้งให้ในขั้นตอนเดียว" />
+          <button id="tbsHelp" label="วิธีใช้" imageMso="Help" keytip="V" onAction="OnHelp"
+                  screentip="คู่มือการใช้งานภาษาไทย" supertip="เปิดคู่มือ: บทเรียนทีละขั้น และตารางคีย์ลัดทั้งหมด (ใน Thai Braille Studio กด F1)" />
+        </group>
       </tab>
     </tabs>
   </ribbon>
